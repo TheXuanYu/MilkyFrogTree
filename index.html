@@ -149,6 +149,9 @@
 <script src="lib/OrbitControls.js"></script>
 <script src="lib/sleigh-mesh.js"></script>
 <script src="lib/santa-mesh.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="lib/SkeletonUtils.js"></script>
+<script src="lib/deer-model.js"></script>
 <script src="lib/RoomEnvironment.js"></script>
 <script src="lib/CopyShader.js"></script>
 <script src="lib/LuminosityHighPassShader.js"></script>
@@ -570,6 +573,57 @@ const skyEggs = (() => {
     man.position.set(+(location.hash.match(/sx=(-?[\d.]+)/) || [0, -0.5])[1], +(location.hash.match(/sy=(-?[\d.]+)/) || [0, 1.15])[1], 0);
     sleigh.add(man);
   }
+  // 驯鹿：两排四头在前面拉雪橇，腿会跑，缰绳从圣诞老人手里连到每头鹿
+  const deers = [];
+  const HANDS = new THREE.Vector3(0.35, 2.05, 0); // 圣诞老人双手大概的位置（雪橇自己的坐标）
+  const reinPos = new Float32Array(4 * 2 * 3 * 2);
+  const reins = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(reinPos, 3)),
+    new THREE.LineBasicMaterial({ color: 0xd9b46a, fog: false }));
+  reins.frustumCulled = false;
+  if (window.DEER_GLB && THREE.GLTFLoader && window.SLEIGH_MESH) {
+    const s = atob(DEER_GLB), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    new THREE.GLTFLoader().parse(u.buffer, '', g => {
+      const proto = g.scene; proto.updateMatrixWorld(true);
+      const bone = (o, n) => { let b = null; o.traverse(x => { if (!b && x.name && x.name.startsWith(n)) b = x; }); return b; };
+      // 量出头朝哪边，转到 +x（雪橇前进方向）
+      const hp = bone(proto, 'Head_').getWorldPosition(new THREE.Vector3()), pp = bone(proto, 'Pelvis_').getWorldPosition(new THREE.Vector3());
+      const yaw = Math.atan2(-(hp.z - pp.z), hp.x - pp.x);
+      const box = new THREE.Box3().setFromObject(proto), H = box.max.y - box.min.y, k = 2.6 / H;
+      const SLOTS = [[4.7, 0.8], [4.7, -0.8], [7.3, 0.8], [7.3, -0.8]];
+      SLOTS.forEach(([x, z], i) => {
+        const d = THREE.SkeletonUtils.clone(proto);
+        d.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material = o.material.clone(); o.material.fog = false; } });
+        const w = new THREE.Group(); w.add(d);
+        d.scale.setScalar(k); d.rotation.y = yaw; d.position.y = -box.min.y * k;
+        w.position.set(x, 0.1, z); sleigh.add(w); w.updateMatrixWorld(true);
+        // 四条腿的大腿骨：绕身体侧面的轴前后摆
+        const side = new THREE.Vector3(0, 0, 1), legs = [];
+        ['LegFL1_', 'LegFR1_', 'LegBL1_', 'LegBR1_', 'LegFL2_', 'LegFR2_', 'LegBL2_', 'LegBR2_'].forEach((n, j) => {
+          const b = bone(d, n); if (!b) return;
+          const qw = b.getWorldQuaternion(new THREE.Quaternion()), sq = sleigh.getWorldQuaternion(new THREE.Quaternion());
+          const ax = side.clone().applyQuaternion(sq).applyQuaternion(qw.invert()).normalize();
+          legs.push({ b, base: b.quaternion.clone(), ax, ph: [0, Math.PI, Math.PI * 0.85, -0.15][j % 4], amp: j < 4 ? 0.55 : -0.45 });
+        });
+        const neck = bone(d, 'Neck2_'), headB = bone(d, 'Head_');
+        deers.push({ w, legs, ph: i * 0.9 + (i % 2) * 0.4, y0: 0.1, head: headB, neck, neckBase: neck && neck.quaternion.clone() });
+      });
+      sleigh.add(reins);
+    }, e => console.warn('deer', e));
+  }
+  const tq = new THREE.Quaternion(), hw = new THREE.Vector3();
+  sleigh.userData.anim = t => {
+    deers.forEach((d, i) => {
+      const p = t * 7 + d.ph;
+      d.w.position.y = d.y0 + Math.abs(Math.sin(p)) * 0.22;
+      d.w.rotation.z = Math.sin(p) * 0.06;
+      d.legs.forEach(L => { L.b.quaternion.copy(L.base).multiply(tq.setFromAxisAngle(L.ax, Math.sin(p + L.ph) * L.amp)); });
+      // 缰绳：手 -> 鹿头
+      const o = i * 6;
+      reinPos[o] = HANDS.x; reinPos[o + 1] = HANDS.y; reinPos[o + 2] = HANDS.z + (i % 2 ? -0.15 : 0.15);
+      if (d.head) { d.head.getWorldPosition(hw); sleigh.worldToLocal(hw); reinPos[o + 3] = hw.x; reinPos[o + 4] = hw.y - 0.35; reinPos[o + 5] = hw.z; }
+    });
+    if (deers.length) reins.geometry.attributes.position.needsUpdate = true;
+  };
   const sparkTex = glowTexture([[0, 'rgba(255,240,190,1)'], [.3, 'rgba(255,210,120,.4)'], [1, 'rgba(0,0,0,0)']]);
   const sparks = Array.from({ length: 50 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; scene.add(s); return { s, life: 0 }; });
   let sparkI = 0, sleighT0 = -1, nextSleigh = 15;
@@ -587,7 +641,8 @@ const skyEggs = (() => {
   const DUR = 16;
   const look = new THREE.Vector3();
   return function update(t, dt) {
-    if (SLEIGH_TEST) { sleigh.visible = true; sleigh.position.set(8, 1.2, 3); sleigh.rotation.set(0, -0.6, 0.04); }
+    if (sleigh.visible && sleigh.userData.anim) sleigh.userData.anim(t);
+    if (SLEIGH_TEST) { sleigh.visible = true; sleigh.position.set(+(location.hash.match(/tx=(-?[\d.]+)/) || [0, 3])[1], 1.2, 3); sleigh.rotation.set(0, -0.6, 0.04); }
     else {
     if (sleighT0 < 0 && t > nextSleigh && sleigh.children.length) {
       sleighT0 = t;
