@@ -132,6 +132,7 @@
   <button class="ib" id="bHome" data-tip="回到正面"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg></button>
 </div>
 
+<div id="credit" style="position:fixed;left:10px;bottom:6px;font-size:10px;opacity:.35;pointer-events:none">3D 圣诞老人：Matt Connors；雪橇、驯鹿：Poly by Google（CC-BY 3.0，poly.pizza）</div>
 <div id="hint">点奶蛙戳一戳 · 拖动旋转 · 滚轮缩放 · 点星星欢庆</div>
 <div id="toast" class="glass"></div>
 
@@ -147,6 +148,8 @@
 
 <script src="lib/three.min.js"></script>
 <script src="lib/OrbitControls.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="lib/santa-models.js"></script>
 <script src="lib/RoomEnvironment.js"></script>
 <script src="lib/CopyShader.js"></script>
 <script src="lib/LuminosityHighPassShader.js"></script>
@@ -535,49 +538,54 @@ const skyEggs = (() => {
     s.dir = new THREE.Vector3(rand(-1, 1), rand(-0.7, -0.35), rand(-0.3, 0.3)).normalize();
     s.len = rand(14, 24); s.dur = rand(0.7, 1.2); s.t0 = t;
   };
-  // 圣诞老人：在画布上画雪橇和 4 头驯鹿，最前面是红鼻子鲁道夫
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const x = cv.getContext('2d');
-  x.lineCap = 'round'; x.lineJoin = 'round';
-  const deer = (cx, cy, k, rudolph) => {
-    x.save(); x.translate(cx, cy); const leg = Math.sin(k) * 10;
-    x.strokeStyle = '#6b4226'; x.lineWidth = 6;
-    [[-22, leg], [-12, -leg], [14, -leg], [24, leg]].forEach(([lx, d]) => { x.beginPath(); x.moveTo(lx, 6); x.lineTo(lx + d, 34); x.stroke(); });
-    x.fillStyle = '#8a5a34'; x.beginPath(); x.ellipse(0, 0, 32, 14, 0, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.moveTo(-26, -6); x.lineTo(-40, -26); x.lineTo(-30, -30); x.lineTo(-18, -8); x.fill(); // 脖子
-    x.beginPath(); x.ellipse(-42, -32, 12, 8, -0.3, 0, Math.PI * 2); x.fill(); // 头
-    x.strokeStyle = '#d9b98a'; x.lineWidth = 3; // 鹿角
-    x.beginPath(); x.moveTo(-38, -38); x.lineTo(-32, -56); x.moveTo(-34, -48); x.lineTo(-24, -54); x.moveTo(-44, -38); x.lineTo(-50, -56); x.moveTo(-48, -48); x.lineTo(-58, -52); x.stroke();
-    x.fillStyle = rudolph ? '#ff2a2a' : '#3a2416'; x.beginPath(); x.arc(-54, -30, rudolph ? 6 : 4, 0, Math.PI * 2); x.fill();
-    x.restore();
-  };
-  [[700, 150], [790, 132], [880, 150], [960, 132]].forEach(([dx, dy], i) => deer(dx, dy, i * 1.7, i === 3));
-  x.strokeStyle = 'rgba(240,210,140,.9)'; x.lineWidth = 2.5; // 缰绳
-  x.beginPath(); x.moveTo(330, 120); x.quadraticCurveTo(520, 150, 680, 145); x.lineTo(960, 128); x.stroke();
-  x.fillStyle = '#c8312f'; x.beginPath(); // 雪橇
-  x.moveTo(140, 110); x.lineTo(330, 110); x.quadraticCurveTo(360, 110, 352, 150); x.lineTo(340, 190); x.lineTo(170, 190); x.quadraticCurveTo(120, 190, 118, 150); x.closePath(); x.fill();
-  x.fillStyle = '#f3d27a'; x.fillRect(150, 118, 190, 8);
-  x.strokeStyle = '#f3d27a'; x.lineWidth = 7; x.beginPath(); x.moveTo(100, 215); x.lineTo(350, 215); x.quadraticCurveTo(400, 215, 395, 180); x.stroke(); // 滑板
-  x.lineWidth = 5; [180, 310].forEach(px => { x.beginPath(); x.moveTo(px, 190); x.lineTo(px, 215); x.stroke(); });
-  x.fillStyle = '#7a4a2a'; x.beginPath(); x.ellipse(165, 98, 38, 30, 0, 0, Math.PI * 2); x.fill(); // 礼物袋
-  x.fillStyle = '#e8b84a'; x.fillRect(150, 62, 12, 12);
-  x.fillStyle = '#c8312f'; x.beginPath(); x.ellipse(255, 92, 34, 30, 0, 0, Math.PI * 2); x.fill(); // 圣诞老人身体
-  x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(268, 72, 20, 18, 0, 0, Math.PI * 2); x.fill(); // 胡子
-  x.fillStyle = '#f4c9a8'; x.beginPath(); x.arc(266, 56, 13, 0, Math.PI * 2); x.fill(); // 脸
-  x.fillStyle = '#c8312f'; x.beginPath(); x.moveTo(250, 50); x.lineTo(282, 48); x.lineTo(240, 22); x.closePath(); x.fill(); // 帽子
-  x.fillStyle = '#ffffff'; x.fillRect(248, 44, 36, 7); x.beginPath(); x.arc(238, 22, 6, 0, Math.PI * 2); x.fill();
-  x.strokeStyle = '#c8312f'; x.lineWidth = 10; x.beginPath(); x.moveTo(270, 90); x.lineTo(322, 112); x.stroke(); // 拉缰绳的手
-  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
-  const santa = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
-  santa.scale.set(12, 3, 1); santa.visible = false; scene.add(santa);
+  const hf = location.hash.match(/sf=(-?\d)/), hd = location.hash.match(/df=(-?\d)/);
+  const SANTA_TEST = location.hash.includes('santatest');
+  const SANTA_FACE = hf ? +hf[1] : 0, DEER_FACE = (hd ? +hd[1] : 0) * Math.PI / 2;
+  // 圣诞老人：3D 模型（雪橇 + 招手的圣诞老人 + 4 头驯鹿，最前面的鲁道夫鼻子发红光）
+  const santa = new THREE.Group(); santa.visible = false; scene.add(santa); window._santa = santa;
   const nose = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture([[0, 'rgba(255,80,60,1)'], [.3, 'rgba(255,40,30,.35)'], [1, 'rgba(0,0,0,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
-  // 子精灵会被父级缩放 (12×3) 放大，所以这里除回去
-  nose.scale.set(1.4 / 12, 1.4 / 3, 1); santa.add(nose); nose.position.set(0.385, 0.1, 0.01);
+  nose.scale.set(1.6, 1.6, 1);
+  const reinMat = new THREE.LineBasicMaterial({ color: 0xf0d28c, fog: false });
+  (() => {
+    if (!window.SANTA_GLB || !THREE.GLTFLoader) return;
+    const loader = new THREE.GLTFLoader();
+    const b64 = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+    // 把模型缩放到指定尺寸，底部中心放到原点
+    const fit = (obj, size, axis) => {
+      const box = new THREE.Box3().setFromObject(obj), sz = box.getSize(new THREE.Vector3());
+      const k = size / sz[axis]; obj.scale.multiplyScalar(k);
+      const b2 = new THREE.Box3().setFromObject(obj), c = b2.getCenter(new THREE.Vector3());
+      obj.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z));
+      const w = new THREE.Group(); w.add(obj); return w;
+    };
+    const tidy = o => o.traverse(n => { if (n.isMesh) { n.material.fog = false; if (n.material.emissive) { n.material.emissive.copy(n.material.color).multiplyScalar(0.08); } } });
+    const load = (k, cb) => loader.parse(b64(SANTA_GLB[k]), '', g => { tidy(g.scene); cb(g.scene); }, e => console.warn('model', k, e));
+    load('sled', s => { santa.add(fit(s, 5.2, 'x')); });
+    load('santa', s => { const w = fit(s, 2.1, "y"); w.position.set(-0.6, 0.55, 0); w.rotation.y = Math.PI / 2 * SANTA_FACE; santa.add(w); });
+    load('deer', d => {
+      const proto = fit(d, 2.0, 'y');
+      const spots = [[5.2, 0.75], [5.2, -0.75], [8.2, 0.75], [8.2, -0.75], [11.2, 0]];
+      spots.forEach(([x, z], i) => {
+        if (i === 4) return; // 只要 4 头 + 最前面单独一头鲁道夫
+        const c = proto.clone(); c.position.set(x, 0.3, z); c.rotation.y = DEER_FACE; c.userData.ph = i * 1.3; santa.add(c);
+      });
+      const r = proto.clone(); r.position.set(11.2, 0.3, 0); r.rotation.y = DEER_FACE; r.userData.ph = 0.7; santa.add(r);
+      const hb = new THREE.Box3().setFromObject(proto.clone().rotateY(DEER_FACE)); // 在自己坐标里量鹿头的位置
+      nose.position.set(11.2 + hb.max.x - 0.08, 0.3 + hb.max.y * 0.72, 0); santa.add(nose);
+      // 缰绳：雪橇前端连到每头鹿
+      const P = [];
+      [[5.2, 0.75], [5.2, -0.75], [8.2, 0.75], [8.2, -0.75], [11.2, 0]].forEach(([x, z]) => { P.push(2.4, 1.1, 0, x - 0.6, 1.3, z); });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      santa.add(new THREE.LineSegments(g, reinMat));
+    });
+  })();
+  santa.scale.setScalar(1.3);
   // 金色小星光拖尾
   const sparkTex = glowTexture([[0, 'rgba(255,240,190,1)'], [.3, 'rgba(255,210,120,.4)'], [1, 'rgba(0,0,0,0)']]);
   const sparks = Array.from({ length: 40 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; scene.add(s); return { s, life: 0 }; });
   let sparkI = 0, santaT0 = -1, nextSanta = 15;
   // 从左往右飞：驯鹿在前，雪橇在后
-  const from = new THREE.Vector3(-70, 13, -62), to = new THREE.Vector3(55, 19, -72), tmp = new THREE.Vector3();
+  const from = new THREE.Vector3(-70, 10, -62), to = new THREE.Vector3(55, 15, -72), tmp = new THREE.Vector3();
   return function update(t, dt) {
     stars.forEach(s => {
       if (s.t0 < 0 && t > s.at) launch(s, t);
@@ -591,6 +599,7 @@ const skyEggs = (() => {
       s.head.position.copy(headP); s.head.scale.setScalar(1.6 * f + 0.3);
       s.line.visible = s.head.visible = true;
     });
+    if (SANTA_TEST) { from.set(-40, 12, -55); to.set(30, 16, -62); }
     if (santaT0 < 0 && t > nextSanta) santaT0 = t;
     if (santaT0 >= 0) {
       const u = (t - santaT0) / 16;
@@ -598,10 +607,12 @@ const skyEggs = (() => {
       else {
         santa.visible = true;
         santa.position.lerpVectors(from, to, u); santa.position.y += Math.sin(u * Math.PI) * 3 + Math.sin(t * 2.2) * 0.4;
-        santa.material.opacity = Math.min(1, u * 8, (1 - u) * 8);
+        santa.rotation.y = -Math.atan2(to.z - from.z, to.x - from.x); santa.rotation.z = Math.cos(u * Math.PI) * 0.06;
+        santa.children.forEach(c => { if (c.userData.ph != null) c.position.y = 0.3 + Math.abs(Math.sin(t * 6 + c.userData.ph)) * 0.25; });
+        nose.material.opacity = 0.7 + Math.sin(t * 5) * 0.3;
         if (Math.random() < dt * 30) {
           const sp = sparks[sparkI = (sparkI + 1) % sparks.length];
-          sp.s.position.copy(santa.position).add(tmp.set(-4.2 + rand(-0.6, 0.6), -1.0 + rand(-0.3, 0.3), 0.1)); sp.life = 1; sp.s.visible = true;
+          sp.s.position.copy(santa.localToWorld(tmp.set(-2.8 + rand(-0.4, 0.4), 0.3 + rand(-0.3, 0.3), rand(-0.6, 0.6)))); sp.life = 1; sp.s.visible = true;
         }
       }
     }
@@ -1913,7 +1924,7 @@ function frame() {
       else if (bloom.enabled) { bloom.enabled = false; }
     }
   }
-  if (location.hash.includes('dbg')) { const m0 = mochis[0]; $('hint').style.opacity = 1; $('hint').textContent = `t=${clockT.toFixed(2)} n=${mochis.length} gifts=${gifts.length} rest=${gifts.filter(g=>g.state==="rest").length} s=${m0 && m0.scale.toFixed(3)} dpr=${DPR} bloom=${bloom.enabled}`; }
+  if (location.hash.includes('dbg')) { const m0 = mochis[0]; $('hint').style.opacity = 1; $('hint').textContent = `t=${clockT.toFixed(2)} n=${mochis.length} gifts=${gifts.length} rest=${gifts.filter(g=>g.state==="rest").length} s=${m0 && m0.scale.toFixed(3)} dpr=${DPR} sc=${window._santa && _santa.children.length},${window._santa && _santa.visible},${window._santa && _santa.position.toArray().map(v=>v.toFixed(1))},${typeof THREE.GLTFLoader},${!!window.SANTA_GLB}`; }
   requestAnimationFrame(frame);
 }
 function step(dt) {
