@@ -29,9 +29,8 @@
   .badge:empty{display:none}
 
   #topL{position:fixed;top:16px;left:16px;display:flex;align-items:center;gap:6px;padding:5px 8px 5px 5px;border-radius:30px}
-  .logo{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
-    background:radial-gradient(circle at 35% 30%,#fff3b8,#f8ce46 45%,#c98a1c);box-shadow:0 0 18px rgba(248,206,70,.5)}
-  .logo i{width:9px;height:9px;border-radius:50%;background:#2a1d0a;box-shadow:12px 0 0 #2a1d0a;transform:translateX(-6px)}
+  .logo{width:40px;height:40px;border-radius:50%;display:block;flex:none;
+    background:#f8ce46 url(lib/avatar.jpg) center/cover;border:2px solid rgba(248,206,70,.85);box-shadow:0 0 18px rgba(248,206,70,.5)}
   .cnt{min-width:42px;height:30px;padding:0 10px;border-radius:15px;background:rgba(255,255,255,.07);display:grid;place-items:center;
     font-variant-numeric:tabular-nums;font-weight:600;font-size:15px}
   .pill{height:34px;padding:0 14px;border-radius:17px;border:0;cursor:pointer;font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;
@@ -105,12 +104,13 @@
 <div id="loader"><div>奶蛙圣诞树 · 正在装扮</div></div>
 
 <div id="topL" class="glass">
-  <div class="logo"><i></i></div>
+  <a class="logo" href="https://github.com/TheXuanYu" target="_blank" rel="noopener" title="TheXuanYu"></a>
   <div class="cnt" id="cnt">0</div>
   <button class="pill gold" id="addOne">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>挤一只奶蛙</button>
   <button class="pill ghost" id="addTen">十连 ×10</button>
   <button class="pill ghost" id="undo" title="撤回最后加的一只">↩ 撤回</button>
+  <button class="pill ghost" id="undo10" title="撤回最后加的十只">↩ ×10</button>
 </div>
 
 <div id="topR">
@@ -709,20 +709,50 @@ function newGiftSpot() {
     }
     return null;
   };
-  let s, t;
-  // 1. 中间底座先铺一层
-  if ((s = ground('base', 0.28, 0.42, 1.72, 0.3, 0.52, 0.26, 0.5))) return s;
-  // 2. 过渡圈：紧挨底座外面一圈，叠两层（矮一点，不碰奶蛙）
-  if ((s = ground('ring', 0, 2.52, 2.72, 0.36, 0.5, 0.24, 0.36))) return s;
-  if ((t = tops('ring', 1)).length) return stackOn(t[Math.floor(Math.random() * t.length)], 0.18, 0.28);
-  // 3. 再把中间底座往上叠，最高三层
-  if ((t = tops('base', 2)).length) return stackOn(t[Math.floor(Math.random() * t.length)], 0.2, 0.38);
-  // 3. 外圈：单层铺开
-  const spread = Math.min(1, 0.45 + live.length / 140);
-  if ((s = ground('outer', 0, 3.15, 3.15 + 2.6 * spread, 0.32, 0.6, 0.26, 0.52))) return s;
-  // 4. 都满了就叠在外圈上
-  t = tops('outer', 2);
-  if (t.length) return stackOn(t[Math.floor(Math.random() * t.length)], 0.22, 0.42);
+  void ground;
+  // 摆放思路（参考常见的圣诞树下礼物堆）：
+  //  - 先铺开：用"最佳候选"散点，礼物间距自然、不扎堆也不排队
+  //  - 越靠近树越密、越大；越往外越稀、越小，形成一个往外低下去的小山丘
+  //  - 镜头那一面（前面）放得多一些，背面少一些
+  //  - 铺满后才往上叠，先叠靠里的，靠近奶蛙的地方限高
+  const zoneOf = r => r < 1.8 ? 'base' : r < 3.1 ? 'ring' : 'outer';
+  const ZONE = { base: { floor: 0.28, maxLv: 2, top: 9 }, ring: { floor: 0, maxLv: 1, top: 0.64 }, outer: { floor: 0, maxLv: 1, top: 9 } };
+  const scatter = (rMin, rMax) => {
+    let best = null, bestScore = -1e9;
+    for (let k = 0; k < 60; k++) {
+      let a = rand(0, Math.PI * 2);
+      if (Math.cos(a) < -0.2 && Math.random() < 0.55) a = Math.PI - a; // 往前面挪
+      let r = Math.sqrt(rand(rMin * rMin, rMax * rMax));
+      if (r > 1.72 && r < 2.42) r = Math.random() < 0.5 ? rand(1.0, 1.72) : rand(2.42, 2.7); // 底座边缘那条缝不放
+      const zone = zoneOf(r), fl = ZONE[zone].floor;
+      const t = clamp((r - 0.4) / 4.6, 0, 1); // 0=靠树 1=最外
+      const w = rand(0.5, 0.62) - t * 0.26, hh = zone === 'ring' ? rand(0.24, 0.34) : Math.min(w * rand(0.7, 1.25), 0.56), d = w * rand(0.8, 1.15);
+      const pos = new THREE.Vector3(Math.sin(a) * r, 0, Math.cos(a) * r);
+      let gap = 9;
+      for (const g of live) if (!g.spec.under && Math.abs(g.spec.floor - fl) < 0.01) gap = Math.min(gap, Math.hypot(g.spec.pos.x - pos.x, g.spec.pos.z - pos.z) - (g.spec.w + w) * 0.56);
+      if (gap < 0) continue;
+      const score = Math.min(gap, 0.5) - r * 0.09 + Math.cos(a) * 0.05;
+      if (score > bestScore) { bestScore = score; best = { pos, w, hh, d, floor: fl, rest: fl + hh / 2, yaw: a + rand(-0.7, 0.7), under: null, zone }; }
+    }
+    return best;
+  };
+  const stack = () => {
+    const c = live.filter(g => !live.some(o => o.spec.under === g) && (g.spec.level || 0) < ZONE[g.spec.zone].maxLv && g.spec.w > 0.3);
+    if (!c.length) return null;
+    const ok = c.filter(g => ZONE[g.spec.zone].top - giftTop(g) >= 0.16)
+      .sort((p, q) => Math.hypot(p.spec.pos.x, p.spec.pos.z) - Math.hypot(q.spec.pos.x, q.spec.pos.z));
+    if (!ok.length) return null;
+    const b = ok[Math.floor(Math.random() * Math.min(4, ok.length))];
+    const room = ZONE[b.spec.zone].top - giftTop(b);
+    const s2 = stackOn(b, 0.16, Math.min(room, b.spec.zone === 'ring' ? 0.28 : 0.4));
+    s2.w = Math.min(s2.w, b.spec.w * 0.78); s2.d = s2.w * rand(0.85, 1.1); return s2;
+  };
+  let s;
+  const spread = Math.min(5.4, 3.3 + live.length * 0.02);
+  if ((s = scatter(0.4, 3.3))) return s;           // 1. 树下一圈先铺开
+  if ((s = stack())) return s;                     // 2. 靠里的往上叠，做出小山丘
+  if ((s = scatter(3.1, spread))) return s;        // 3. 再往外铺
+  if ((s = stack())) return s;
   const a2 = rand(0, Math.PI * 2), r2 = rand(3.2, 5.8), w = rand(0.3, 0.5), hh = rand(0.26, 0.45);
   return { pos: new THREE.Vector3(Math.sin(a2) * r2, 0, Math.cos(a2) * r2), w, hh, d: w, floor: 0, rest: hh / 2, yaw: a2, under: null, zone: 'outer' };
 }
@@ -912,7 +942,7 @@ const goldGeo = (() => {
   ]);
 })();
 
-const MAXM = 220;
+const MAXM = 250, MINM = 40; // 奶蛙数量上下限
 const bodyMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.55, clearcoat: 0.15, clearcoatRoughness: 0.5, envMapIntensity: 0.25 });
 bodyMat.onBeforeCompile = sh => { // 肚皮和手脚用 aMix 盖过釉色
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMix;\nvarying vec4 vMix;')
@@ -1580,7 +1610,35 @@ function updateCount() {
 }
 
 $('addOne').onclick = () => { sfx.init(); addMochi({ style: 'drop' }); state.count = mochis.filter(m => !m.leaving).length; save(); };
-$('undo').onclick = () => { sfx.init(); removeMochi(); };
+const liveCount = () => mochis.filter(m => !m.leaving).length;
+function undoN(n) {
+  sfx.init();
+  const k = Math.min(n, liveCount() - MINM);
+  if (k <= 0) { toast(`最少要留 ${MINM} 只奶蛙哦`); return; }
+  for (let i = 0; i < k; i++) removeMochi();
+}
+$('undo').onclick = () => undoN(1);
+$('undo10').onclick = () => undoN(10);
+// 点数字直接改奶蛙数量
+function setCount(n) {
+  sfx.init();
+  n = clamp(Math.round(n) || 0, MINM, MAXM);
+  let cur = liveCount(), i = 0;
+  while (cur < n) { addMochi({ style: 'courier', delay: (i++) * Math.max(0.05, 0.25 - (n - cur) * 0.004) }); cur++; }
+  while (cur > n) { removeMochi(); cur--; }
+  state.count = liveCount(); save();
+}
+$('cnt').title = `点一下改数量（${MINM}-${MAXM}）`; $('cnt').style.cursor = 'pointer';
+$('cnt').onclick = () => {
+  const c = $('cnt'), inp = document.createElement('input');
+  inp.type = 'number'; inp.min = MINM; inp.max = MAXM; inp.value = liveCount();
+  inp.className = 'cnt'; inp.style.cssText = 'width:64px;border:1px solid rgba(255,220,140,.6);color:inherit;font:inherit;font-weight:600;text-align:center;outline:none';
+  c.style.display = 'none'; c.after(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = ok => { if (done) return; done = true; const v = +inp.value; inp.remove(); c.style.display = ''; if (ok && v) { if (v < MINM || v > MAXM) toast(`数量范围是 ${MINM}-${MAXM}`); setCount(v); } };
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true);
+};
 $('addTen').onclick = () => { sfx.init(); for (let i = 0; i < 10; i++) addMochi({ style: 'courier', delay: i * 0.25 }); state.count = mochis.filter(m => !m.leaving).length; save(); toast('十连！每只都带了一份礼物'); };
 $('bParty').onclick = () => { sfx.init(); party(); };
 function startMusic(quiet) {
@@ -1795,7 +1853,7 @@ glazeIdx = clamp(state.glaze | 0, 0, GLAZES.length - 1);
 const hg = location.hash.match(/glaze=(\d)/); if (hg) glazeIdx = +hg[1];
 gBox.querySelectorAll('.sw').forEach((x, i) => x.classList.toggle('on', i === glazeIdx));
 const hn = location.hash.match(/n=(\d+)/);
-const startCount = hn ? +hn[1] : clamp(state.count | 0 || 75, 1, MAXM);
+const startCount = hn ? +hn[1] : clamp(state.count | 0 || 75, MINM, MAXM);
 for (let i = 0; i < startCount; i++) addMochi({ defer: true });
 if (mode === 'tree') assignTreeSlots(null);
 {
