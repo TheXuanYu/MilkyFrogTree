@@ -285,11 +285,19 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(90, 48, 24), new THREE.Shade
       vec3 col = mix(vec3(0.012,0.025,0.045), vec3(0.03,0.07,0.10), smoothstep(-0.1, 0.55, y));
       col = mix(col, vec3(0.008,0.014,0.025), smoothstep(0.55, 1.0, y));
       // 极光
-      float n = noise(vec2(az * 2.2 + uTime * 0.03, y * 3.0)) * 0.6 + noise(vec2(az * 5.0 - uTime * 0.05, y * 7.0)) * 0.4;
-      float band1 = exp(-pow((y - 0.30 - 0.10 * sin(az * 2.0 + uTime * 0.04)) * 5.5, 2.0));
-      float band2 = exp(-pow((y - 0.48 - 0.08 * sin(az * 3.0 - uTime * 0.03)) * 7.0, 2.0));
-      col += vec3(0.04, 0.32, 0.27) * band1 * n * 0.55;
-      col += vec3(0.20, 0.10, 0.36) * band2 * n * 0.35;
+      // 极光：两道会飘动的光帘，底边亮绿、往上渐变成青紫，带竖向光束
+      for (int k = 0; k < 2; k++) {
+        float fk = float(k);
+        float base = 0.20 + fk * 0.13 + 0.07 * sin(az * (1.6 + fk) + uTime * (0.05 + fk * 0.02)) + 0.03 * sin(az * 5.3 - uTime * 0.11);
+        float h = y - base;
+        float curtain = smoothstep(-0.015, 0.02, h) * exp(-max(h, 0.0) * (5.5 - fk * 1.5));
+        float rays = 0.45 + 0.55 * pow(noise(vec2(az * 18.0 + uTime * 0.12 + fk * 7.0, 0.5)), 2.0);
+        rays *= 0.7 + 0.3 * sin(az * 41.0 + uTime * 0.6 + fk);
+        float front = smoothstep(-0.2, 0.25, sin(az * 0.9 + 0.6 + fk * 2.1)); // 一部分天空才有
+        vec3 c = mix(vec3(0.10, 0.95, 0.55), vec3(0.45, 0.25, 0.95), smoothstep(0.0, 0.22, h));
+        c = mix(c, vec3(0.95, 0.35, 0.60), smoothstep(0.18, 0.4, h) * 0.5);
+        col += c * curtain * rays * front * (0.20 - fk * 0.06) * smoothstep(0.02, 0.15, y);
+      }
       // 树后暖光
       float warm = pow(max(dot(d, normalize(vec3(0.0, 0.12, -1.0))), 0.0), 6.0);
       col += vec3(0.20, 0.13, 0.05) * warm * 0.5;
@@ -380,37 +388,84 @@ scene.add(pines);
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setIndex(I);
   scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })));
 }
-// 小木屋：屋顶积雪、烟囱、窗户透出暖光
+// 小木屋：人字形屋顶 + 厚积雪和冰挂、石头地基、窗格暖光、屋檐彩灯、门廊灯、烟囱冒烟、门前雪堆
+const smokePuffs = [];
 {
-  const parts = [], wins = [], glows = [];
+  const parts = [], wins = [], glows = [], eave = [];
   const box = new THREE.BoxGeometry(1, 1, 1);
+  const gable = (w, h, d) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; };
+  const lump = new THREE.SphereGeometry(1, 12, 8);
+  const icicle = new THREE.ConeGeometry(0.035, 1, 5);
+  const WALLS = [0x4a2e1c, 0x3d2a1d, 0x56331f, 0x3a2418], ROOFS = [0x6b1e1e, 0x2c3b2a, 0x3a2a22, 0x5a2a1a];
   for (let i = 0; i < 7; i++) {
     const a = Math.PI + (i - 3) * 0.24 + rand(-0.05, 0.05), r = rand(36, 44), x = Math.sin(a) * r, z = Math.cos(a) * r, y = groundH(x, z) - 0.1;
-    const s = rand(1.0, 1.4), W = 3 * s, H = 2.0 * s, D = 2.5 * s, face = a + Math.PI;
+    const s = rand(1.0, 1.4), W = 3 * s, H = 2.0 * s, D = 2.5 * s, R = H * 0.62, face = a + Math.PI;
     const base = MM([x, y, z], [0, face, 0]);
     const add = (geo, m, color, list = parts) => list.push({ geo, mat: base.clone().multiply(m), color });
-    add(box, MM([0, H / 2, 0], [0, 0, 0], [W, H, D]), 0x342216);
-    for (let k = 0; k < 5; k++) add(box, MM([0, H * (0.12 + k * 0.2), D / 2 + 0.01], [0, 0, 0], [W * 1.01, 0.04 * s, 0.02]), 0x24170e); // 木纹
-    const rl = Math.hypot(W / 2, H * 0.45) + 0.3;
-    add(box, MM([-W / 4, H + H * 0.22, 0], [0, 0, 0.72], [rl, 0.14 * s, D + 0.5]), 0x2a1a10);
-    add(box, MM([W / 4, H + H * 0.22, 0], [0, 0, -0.72], [rl, 0.14 * s, D + 0.5]), 0x2a1a10);
-    add(box, MM([-W / 4, H + H * 0.22 + 0.13 * s, 0], [0, 0, 0.72], [rl + 0.05, 0.16 * s, D + 0.6]), 0x9aa9be); // 屋顶积雪
-    add(box, MM([W / 4, H + H * 0.22 + 0.13 * s, 0], [0, 0, -0.72], [rl + 0.05, 0.16 * s, D + 0.6]), 0x9aa9be);
-    add(box, MM([W * 0.28, H * 1.5, -D * 0.15], [0, 0, 0], [0.35 * s, 0.9 * s, 0.35 * s]), 0x3d2a1d);
-    add(box, MM([W * 0.28, H * 1.5 + 0.48 * s, -D * 0.15], [0, 0, 0], [0.42 * s, 0.1 * s, 0.42 * s]), 0x9aa9be);
-    add(box, MM([0, H * 0.32, D / 2 + 0.03], [0, 0, 0], [0.55 * s, H * 0.62, 0.05]), 0x1c110a);
-    add(new THREE.TorusGeometry(0.13 * s, 0.045 * s, 6, 14), MM([0, H * 0.5, D / 2 + 0.07]), 0x1f4a2c); // 门上花环
+    const wall = WALLS[i % 4], roof = ROOFS[i % 4];
+    add(box, MM([0, 0.15 * s, 0], [0, 0, 0], [W + 0.16, 0.3 * s, D + 0.16]), 0x5d6570); // 石头地基
+    add(box, MM([0, H / 2 + 0.15 * s, 0], [0, 0, 0], [W, H, D]), wall);
+    for (let k = 0; k < 6; k++) add(box, MM([0, 0.3 * s + H * (0.08 + k * 0.17), D / 2 + 0.012], [0, 0, 0], [W * 1.01, 0.035 * s, 0.02]), 0x24170e); // 横木纹
+    [-1, 1].forEach(sx => add(box, MM([sx * W / 2, H / 2 + 0.15 * s, D / 2], [0, 0, 0], [0.16 * s, H, 0.16 * s]), 0x2a1a10)); // 墙角立柱
+    const top = H + 0.15 * s;
+    add(gable(W, R, D), MM([0, top, 0]), wall); // 山墙，补上屋顶下面的三角
+    const ang = Math.atan2(R, W / 2), L = Math.hypot(W / 2, R) + 0.45;
     [-1, 1].forEach(sx => {
-      add(box, MM([sx * W * 0.3, H * 0.55, D / 2 + 0.04], [0, 0, 0], [0.55 * s, 0.5 * s, 0.04]), 0xffc46b, wins);
-      add(box, MM([sx * W * 0.3, H * 0.55, D / 2 + 0.07], [0, 0, 0], [0.04 * s, 0.5 * s, 0.03]), 0x1c110a);
-      add(box, MM([sx * W * 0.3, H * 0.55, D / 2 + 0.07], [0, 0, 0], [0.55 * s, 0.04 * s, 0.03]), 0x1c110a);
-      glows.push(new THREE.Vector3(sx * W * 0.3, H * 0.55, D / 2 + 0.3).applyMatrix4(base));
+      const cx = sx * (W / 4 + 0.05), cy = top + R / 2 + 0.06;
+      add(box, MM([cx, cy, 0], [0, 0, -sx * ang], [L, 0.14 * s, D + 0.6]), roof);
+      add(box, MM([cx - sx * 0.02, cy + 0.15 * s, 0], [0, 0, -sx * ang], [L + 0.06, 0.2 * s, D + 0.7]), 0xe6eef8); // 厚积雪
+      // 屋檐边的雪团
+      for (let k = 0; k < 5; k++) add(lump, MM([sx * (W / 2 + 0.2), top - 0.02 + 0.06 * s, -D / 2 - 0.2 + (k + 0.5) / 5 * (D + 0.4)], [0, 0, 0], [0.22 * s, 0.13 * s, 0.32 * s]), 0xe6eef8);
+      // 冰挂
+      for (let k = 0; k < 7; k++) { const l = rand(0.15, 0.45) * s; add(icicle, MM([sx * (W / 2 + 0.25), top - 0.05 - l / 2, -D / 2 + (k + 0.5) / 7 * D], [Math.PI, 0, 0], [s, l, s]), 0xcfe6ff); }
+      // 屋檐彩灯
+      for (let k = 0; k < 14; k++) eave.push(new THREE.Vector3(sx * (W / 2 + 0.22), top - 0.12, -D / 2 - 0.2 + (k + 0.5) / 14 * (D + 0.4)).applyMatrix4(base));
     });
+    // 正面山墙边的彩灯，沿着屋顶斜线
+    for (let k = 0; k <= 16; k++) { const t = k / 16, px = -W / 2 - 0.2 + t * (W + 0.4), py = top + 0.05 + (1 - Math.abs(t * 2 - 1)) * (R + 0.1); eave.push(new THREE.Vector3(px, py, D / 2 + 0.35).applyMatrix4(base)); }
+    // 烟囱（砖色 + 雪帽）
+    const chX = W * 0.26, chY = top + R * 0.55;
+    add(box, MM([chX, chY + 0.35 * s, -D * 0.15], [0, 0, 0], [0.4 * s, 1.1 * s, 0.4 * s]), 0x7a3b2a);
+    add(box, MM([chX, chY + 0.92 * s, -D * 0.15], [0, 0, 0], [0.5 * s, 0.1 * s, 0.5 * s]), 0x5a2b1f);
+    add(lump, MM([chX, chY + 1.0 * s, -D * 0.15], [0, 0, 0], [0.28 * s, 0.09 * s, 0.28 * s]), 0xe6eef8);
+    smokePuffs.push({ p: new THREE.Vector3(chX, chY + 1.05 * s, -D * 0.15).applyMatrix4(base), list: [] });
+    // 门、门框、花环、门廊灯
+    add(box, MM([0, 0.3 * s + H * 0.31, D / 2 + 0.03], [0, 0, 0], [0.62 * s, H * 0.62, 0.05]), 0x6e2a1c);
+    add(box, MM([0, 0.3 * s + H * 0.63, D / 2 + 0.05], [0, 0, 0], [0.74 * s, 0.07 * s, 0.06]), 0x24170e);
+    add(new THREE.TorusGeometry(0.14 * s, 0.05 * s, 6, 16), MM([0, 0.3 * s + H * 0.45, D / 2 + 0.09]), 0x1f5a32);
+    add(new THREE.SphereGeometry(0.045 * s, 8, 6), MM([0, 0.3 * s + H * 0.38, D / 2 + 0.12]), 0xc8312f);
+    add(box, MM([0.5 * s, 0.3 * s + H * 0.6, D / 2 + 0.06], [0, 0, 0], [0.12 * s, 0.16 * s, 0.1 * s]), 0xffd27a, wins);
+    glows.push([new THREE.Vector3(0.5 * s, 0.3 * s + H * 0.6, D / 2 + 0.25).applyMatrix4(base), 1.6]);
+    // 两扇窗：暖光 + 十字窗格 + 窗台积雪 + 小百叶
+    [-1, 1].forEach(sx => {
+      const wx = sx * W * 0.31, wy = 0.3 * s + H * 0.5, ww = 0.6 * s, wh = 0.55 * s;
+      add(box, MM([wx, wy, D / 2 + 0.03], [0, 0, 0], [ww, wh, 0.04]), 0xffc46b, wins);
+      add(box, MM([wx, wy, D / 2 + 0.06], [0, 0, 0], [0.04 * s, wh, 0.03]), 0x1c110a);
+      add(box, MM([wx, wy, D / 2 + 0.06], [0, 0, 0], [ww, 0.04 * s, 0.03]), 0x1c110a);
+      add(box, MM([wx, wy, D / 2 + 0.05], [0, 0, 0], [ww + 0.1, wh + 0.1, 0.02]), 0x24170e);
+      [-1, 1].forEach(e => add(box, MM([wx + e * (ww / 2 + 0.13 * s), wy, D / 2 + 0.05], [0, 0, 0], [0.18 * s, wh + 0.06, 0.03]), 0x2c4a3a));
+      add(box, MM([wx, wy - wh / 2 - 0.05, D / 2 + 0.1], [0, 0, 0], [ww + 0.16, 0.08 * s, 0.18]), 0xe6eef8);
+      glows.push([new THREE.Vector3(wx, wy, D / 2 + 0.3).applyMatrix4(base), 3]);
+    });
+    // 门前和墙根的雪堆
+    for (let k = 0; k < 6; k++) add(lump, MM([rand(-W / 2, W / 2), 0.05, D / 2 + rand(0.2, 0.6)], [0, 0, 0], [rand(0.3, 0.6) * s, rand(0.12, 0.22) * s, rand(0.25, 0.45) * s]), 0xdfe8f3);
   }
-  scene.add(new THREE.Mesh(mergeParts(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.1 })));
-  scene.add(new THREE.Mesh(mergeParts(wins), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(1.5, 1.5, 1.5) })));
+  scene.add(new THREE.Mesh(mergeParts(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.15 })));
+  scene.add(new THREE.Mesh(mergeParts(wins), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(1.6, 1.5, 1.4) })));
   const gt = glowTexture([[0, 'rgba(255,190,110,.55)'], [.4, 'rgba(255,160,80,.15)'], [1, 'rgba(0,0,0,0)']]);
-  glows.forEach(p => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.position.copy(p); sp.scale.set(3, 3, 1); scene.add(sp); });
+  glows.forEach(([p, sc]) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.position.copy(p); sp.scale.set(sc, sc, 1); scene.add(sp); });
+  const ec = [0xff5a5a, 0xffd56b, 0x7be3ff, 0x9dff9a, 0xffb0e0];
+  scene.add(makeGlowPoints(eave.length, (i, c) => { c.copy(C(ec[i % ec.length])); const p = eave[i]; return { x: p.x, y: p.y, z: p.z, s: rand(4, 6) }; }, { gain: 1, twinkle: 1 }));
+  // 烟：每个烟囱 6 团，慢慢上升、变大、变淡
+  const st = glowTexture([[0, 'rgba(200,210,225,.35)'], [.5, 'rgba(170,185,205,.12)'], [1, 'rgba(0,0,0,0)']]);
+  smokePuffs.forEach(c => { for (let k = 0; k < 6; k++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: st, depthWrite: false, transparent: true })); scene.add(sp); c.list.push({ sp, ph: k / 6 }); } });
+}
+function updateSmoke(t) {
+  smokePuffs.forEach((c, ci) => c.list.forEach(o => {
+    const u = (t * 0.12 + o.ph + ci * 0.13) % 1;
+    o.sp.position.set(c.p.x + Math.sin(u * 4 + ci) * 0.3 + u * 1.2, c.p.y + u * 4, c.p.z);
+    const sc = 0.5 + u * 2.2; o.sp.scale.set(sc, sc, 1); o.sp.material.opacity = Math.sin(u * Math.PI) * 0.8;
+  }));
 }
 // 广场路灯 + 灯之间垂着彩灯串
 {
@@ -460,6 +515,99 @@ scene.add(pines);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture([[0, 'rgba(220,235,255,.55)'], [.3, 'rgba(180,210,255,.18)'], [1, 'rgba(0,0,0,0)']]), blending: THREE.AdditiveBlending, fog: false, depthWrite: false, transparent: true }));
   halo.position.copy(moon.position); halo.scale.set(30, 30, 1); scene.add(halo);
 }
+// ---- 天上的小彩蛋：流星 + 圣诞老人驾雪橇飞过月亮 ----
+const skyEggs = (() => {
+  // 流星：一条从亮到暗的细线 + 头上一团光
+  const N = 3, stars = [];
+  const headTex = glowTexture([[0, 'rgba(255,255,255,1)'], [.2, 'rgba(200,225,255,.5)'], [1, 'rgba(0,0,0,0)']]);
+  for (let i = 0; i < N; i++) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 1, 1, 0, 0, 0]), 3));
+    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+    const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: headTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+    line.visible = head.visible = false; scene.add(line, head);
+    stars.push({ line, head, t0: -1, at: 3 + i * 4 + Math.random() * 5 });
+  }
+  const launch = (s, t) => {
+    const az = rand(-1.6, 1.6) + Math.PI, el = rand(0.35, 0.75), R = 75;
+    s.from = new THREE.Vector3(Math.sin(az) * Math.cos(el) * R, Math.sin(el) * R, Math.cos(az) * Math.cos(el) * R);
+    s.dir = new THREE.Vector3(rand(-1, 1), rand(-0.7, -0.35), rand(-0.3, 0.3)).normalize();
+    s.len = rand(14, 24); s.dur = rand(0.7, 1.2); s.t0 = t;
+  };
+  // 圣诞老人：在画布上画雪橇和 4 头驯鹿，最前面是红鼻子鲁道夫
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const x = cv.getContext('2d');
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  const deer = (cx, cy, k, rudolph) => {
+    x.save(); x.translate(cx, cy); const leg = Math.sin(k) * 10;
+    x.strokeStyle = '#6b4226'; x.lineWidth = 6;
+    [[-22, leg], [-12, -leg], [14, -leg], [24, leg]].forEach(([lx, d]) => { x.beginPath(); x.moveTo(lx, 6); x.lineTo(lx + d, 34); x.stroke(); });
+    x.fillStyle = '#8a5a34'; x.beginPath(); x.ellipse(0, 0, 32, 14, 0, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.moveTo(-26, -6); x.lineTo(-40, -26); x.lineTo(-30, -30); x.lineTo(-18, -8); x.fill(); // 脖子
+    x.beginPath(); x.ellipse(-42, -32, 12, 8, -0.3, 0, Math.PI * 2); x.fill(); // 头
+    x.strokeStyle = '#d9b98a'; x.lineWidth = 3; // 鹿角
+    x.beginPath(); x.moveTo(-38, -38); x.lineTo(-32, -56); x.moveTo(-34, -48); x.lineTo(-24, -54); x.moveTo(-44, -38); x.lineTo(-50, -56); x.moveTo(-48, -48); x.lineTo(-58, -52); x.stroke();
+    x.fillStyle = rudolph ? '#ff2a2a' : '#3a2416'; x.beginPath(); x.arc(-54, -30, rudolph ? 6 : 4, 0, Math.PI * 2); x.fill();
+    x.restore();
+  };
+  [[700, 150], [790, 132], [880, 150], [960, 132]].forEach(([dx, dy], i) => deer(dx, dy, i * 1.7, i === 3));
+  x.strokeStyle = 'rgba(240,210,140,.9)'; x.lineWidth = 2.5; // 缰绳
+  x.beginPath(); x.moveTo(330, 120); x.quadraticCurveTo(520, 150, 680, 145); x.lineTo(960, 128); x.stroke();
+  x.fillStyle = '#c8312f'; x.beginPath(); // 雪橇
+  x.moveTo(140, 110); x.lineTo(330, 110); x.quadraticCurveTo(360, 110, 352, 150); x.lineTo(340, 190); x.lineTo(170, 190); x.quadraticCurveTo(120, 190, 118, 150); x.closePath(); x.fill();
+  x.fillStyle = '#f3d27a'; x.fillRect(150, 118, 190, 8);
+  x.strokeStyle = '#f3d27a'; x.lineWidth = 7; x.beginPath(); x.moveTo(100, 215); x.lineTo(350, 215); x.quadraticCurveTo(400, 215, 395, 180); x.stroke(); // 滑板
+  x.lineWidth = 5; [180, 310].forEach(px => { x.beginPath(); x.moveTo(px, 190); x.lineTo(px, 215); x.stroke(); });
+  x.fillStyle = '#7a4a2a'; x.beginPath(); x.ellipse(165, 98, 38, 30, 0, 0, Math.PI * 2); x.fill(); // 礼物袋
+  x.fillStyle = '#e8b84a'; x.fillRect(150, 62, 12, 12);
+  x.fillStyle = '#c8312f'; x.beginPath(); x.ellipse(255, 92, 34, 30, 0, 0, Math.PI * 2); x.fill(); // 圣诞老人身体
+  x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(268, 72, 20, 18, 0, 0, Math.PI * 2); x.fill(); // 胡子
+  x.fillStyle = '#f4c9a8'; x.beginPath(); x.arc(266, 56, 13, 0, Math.PI * 2); x.fill(); // 脸
+  x.fillStyle = '#c8312f'; x.beginPath(); x.moveTo(250, 50); x.lineTo(282, 48); x.lineTo(240, 22); x.closePath(); x.fill(); // 帽子
+  x.fillStyle = '#ffffff'; x.fillRect(248, 44, 36, 7); x.beginPath(); x.arc(238, 22, 6, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#c8312f'; x.lineWidth = 10; x.beginPath(); x.moveTo(270, 90); x.lineTo(322, 112); x.stroke(); // 拉缰绳的手
+  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
+  const santa = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+  santa.scale.set(12, 3, 1); santa.visible = false; scene.add(santa);
+  const nose = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture([[0, 'rgba(255,80,60,1)'], [.3, 'rgba(255,40,30,.35)'], [1, 'rgba(0,0,0,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+  // 子精灵会被父级缩放 (12×3) 放大，所以这里除回去
+  nose.scale.set(1.4 / 12, 1.4 / 3, 1); santa.add(nose); nose.position.set(0.385, 0.1, 0.01);
+  // 金色小星光拖尾
+  const sparkTex = glowTexture([[0, 'rgba(255,240,190,1)'], [.3, 'rgba(255,210,120,.4)'], [1, 'rgba(0,0,0,0)']]);
+  const sparks = Array.from({ length: 40 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; scene.add(s); return { s, life: 0 }; });
+  let sparkI = 0, santaT0 = -1, nextSanta = 20;
+  // 从左往右飞：驯鹿在前，雪橇在后
+  const from = new THREE.Vector3(-70, 13, -62), to = new THREE.Vector3(55, 19, -72), tmp = new THREE.Vector3();
+  return function update(t, dt) {
+    stars.forEach(s => {
+      if (s.t0 < 0 && t > s.at) launch(s, t);
+      if (s.t0 < 0) return;
+      const u = (t - s.t0) / s.dur;
+      if (u >= 1) { s.line.visible = s.head.visible = false; s.t0 = -1; s.at = t + rand(4, 11); return; }
+      const headP = tmp.copy(s.from).addScaledVector(s.dir, s.len * u * 1.6);
+      const tail = headP.clone().addScaledVector(s.dir, -s.len * Math.min(1, u * 3) * 0.6);
+      const P = s.line.geometry.attributes.position; P.setXYZ(0, headP.x, headP.y, headP.z); P.setXYZ(1, tail.x, tail.y, tail.z); P.needsUpdate = true;
+      const f = Math.sin(u * Math.PI); s.line.material.opacity = f; s.head.material.opacity = f;
+      s.head.position.copy(headP); s.head.scale.setScalar(1.6 * f + 0.3);
+      s.line.visible = s.head.visible = true;
+    });
+    if (santaT0 < 0 && t > nextSanta) santaT0 = t;
+    if (santaT0 >= 0) {
+      const u = (t - santaT0) / 16;
+      if (u >= 1) { santa.visible = false; santaT0 = -1; nextSanta = t + rand(35, 55); }
+      else {
+        santa.visible = true;
+        santa.position.lerpVectors(from, to, u); santa.position.y += Math.sin(u * Math.PI) * 3 + Math.sin(t * 2.2) * 0.4;
+        santa.material.opacity = Math.min(1, u * 8, (1 - u) * 8);
+        if (Math.random() < dt * 30) {
+          const sp = sparks[sparkI = (sparkI + 1) % sparks.length];
+          sp.s.position.copy(santa.position).add(tmp.set(-4.2 + rand(-0.6, 0.6), -1.0 + rand(-0.3, 0.3), 0.1)); sp.life = 1; sp.s.visible = true;
+        }
+      }
+    }
+    sparks.forEach(sp => { if (sp.life <= 0) return; sp.life -= dt / 1.6; sp.s.position.y -= dt * 0.6; sp.s.material.opacity = Math.max(0, sp.life); sp.s.scale.setScalar(0.5 * sp.life + 0.15); if (sp.life <= 0) sp.s.visible = false; });
+  };
+})();
 const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshBasicMaterial({
   map: glowTexture([[0, 'rgba(255,190,110,.55)'], [.35, 'rgba(255,170,90,.18)'], [1, 'rgba(0,0,0,0)']]),
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -1836,6 +1984,8 @@ function step(dt) {
   updateMochis(dt, t);
   updateGifts(dt, t);
   updateTrail(dt);
+  updateSmoke(t);
+  skyEggs(t, dt);
 
   // 挂件摇摆
   hangs.forEach(h => {
