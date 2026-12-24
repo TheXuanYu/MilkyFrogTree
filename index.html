@@ -148,6 +148,7 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/OrbitControls.js"></script>
 <script src="lib/sleigh-mesh.js"></script>
+<script src="lib/santa-mesh.js"></script>
 <script src="lib/RoomEnvironment.js"></script>
 <script src="lib/CopyShader.js"></script>
 <script src="lib/LuminosityHighPassShader.js"></script>
@@ -538,7 +539,7 @@ const skyEggs = (() => {
   };
   const tmp = new THREE.Vector3();
   // 会飞的圣诞雪橇：红色车身 + 金色花边，里面装满礼物，身后拖着金色星光
-  const sleigh = new THREE.Group(); sleigh.visible = false; scene.add(sleigh);
+  const sleigh = new THREE.Group(); sleigh.visible = false; sleigh.scale.setScalar(0.6); scene.add(sleigh); // 缩到和小木屋相称
   if (window.SLEIGH_MESH) {
     const S = SLEIGH_MESH, L = 6.5, k = L / S.size[0];
     const dec = (b, T) => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); };
@@ -553,34 +554,78 @@ const skyEggs = (() => {
       g.setIndex(new THREE.BufferAttribute(dec(d.i, d.big ? Uint32Array : Uint16Array), 1)); g.computeVertexNormals();
       sleigh.add(new THREE.Mesh(g, pick(name)));
     });
-    // 车厢里堆着礼物（礼物的代码在后面才定义，所以第一次飞出来时再装）
-    const H = S.size[1] * k;
-    sleigh.userData.load = () => [[-0.9, 0.5, 0.25, 0.9, 0.75], [0.1, -0.45, -0.3, 0.75, 0.6], [-0.2, 0.55, 0.6, 0.6, 0.55], [0.8, 0.1, 0.9, 0.55, 0.5], [-1.4, -0.3, 0.4, 0.7, 0.65]].forEach(([x, z, r, w, h], i) => {
-      const [c, rb] = GIFT_STYLE[(i * 2) % GIFT_STYLE.length], m = makeGiftMesh(w, h, w * 0.9, c, rb);
-      m.material = m.material.clone(); m.material.fog = false;
-      m.position.set(x, H * 0.5 + h / 2, z); m.rotation.y = r; sleigh.add(m);
-    });
+  }
+  // 圣诞老人坐在雪橇里，脸朝前进方向，双手往前伸（以后接缰绳）
+  if (window.SANTA_MESH && window.SLEIGH_MESH) {
+    const S = SANTA_MESH, SH = 3.0 / S.size[1]; // 坐着时高约 3
+    const dec = (b, T) => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); };
+    const q = dec(S.p, Uint16Array), P = new Float32Array(q.length);
+    for (let i = 0; i < q.length; i++) { const a = i % 3; P[i] = (q[i] / 65535 * S.size[a] + S.min[a] - (a === 1 ? S.min[1] : S.min[a] + S.size[a] / 2)) * SH; }
+    const qu = dec(S.uv, Uint16Array), UV = new Float32Array(qu.length); for (let i = 0; i < qu.length; i++) UV[i] = qu[i] / 65535;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+    g.setIndex(new THREE.BufferAttribute(dec(S.i, S.big ? Uint32Array : Uint16Array), 1)); g.computeVertexNormals();
+    const tex = new THREE.TextureLoader().load(S.tex); tex.encoding = THREE.sRGBEncoding;
+    const man = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12, envMapIntensity: 0.5, fog: false }));
+    man.rotation.y = Math.PI / 2; // 模型脸朝 +z，转成朝 +x（雪橇前进方向）
+    man.position.set(+(location.hash.match(/sx=(-?[\d.]+)/) || [0, -0.5])[1], +(location.hash.match(/sy=(-?[\d.]+)/) || [0, 1.15])[1], 0);
+    sleigh.add(man);
   }
   const sparkTex = glowTexture([[0, 'rgba(255,240,190,1)'], [.3, 'rgba(255,210,120,.4)'], [1, 'rgba(0,0,0,0)']]);
   const sparks = Array.from({ length: 50 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; scene.add(s); return { s, life: 0 }; });
   let sparkI = 0, sleighT0 = -1, nextSleigh = 15;
-  const from = new THREE.Vector3(-70, 10, -60), to = new THREE.Vector3(55, 15, -70);
   const SLEIGH_TEST = location.hash.includes('sleightest');
+  // 路线：从左边远处飞进来，从一排房子的烟囱上空掠过，再从右边飞走
+  const chims = smokePuffs.map(c => c.p).sort((a, b) => a.x - b.x);
+  const route = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-80, 16, -58), new THREE.Vector3(-45, 12, -48),
+    ...chims.map(c => new THREE.Vector3(c.x, c.y + 5.5, c.z - 1.5)),
+    new THREE.Vector3(45, 13, -50), new THREE.Vector3(80, 17, -60)]);
+  const lens = route.getLengths(400), total = lens[lens.length - 1];
+  // 每个烟囱在路线上的位置（0~1），用来判断什么时候丢礼物
+  const chimU = chims.map(c => { let best = 0, bd = 1e9; for (let k = 0; k <= 400; k++) { const q = route.getPointAt(k / 400); const d = (q.x - c.x) ** 2 + (q.z - c.z) ** 2; if (d < bd) { bd = d; best = k / 400; } } return best; });
+  const drops = []; let dropPlan = [];
+  const DUR = 16;
+  const look = new THREE.Vector3();
   return function update(t, dt) {
-    if (SLEIGH_TEST) { from.set(8, 1.2, 3); to.set(8.01, 1.2, 3); sleighT0 = t - 6; }
-    if (sleighT0 < 0 && t > nextSleigh && sleigh.children.length) sleighT0 = t;
-    if (sleighT0 >= 0 && sleigh.userData.load) { sleigh.userData.load(); sleigh.userData.load = null; }
+    if (SLEIGH_TEST) { sleigh.visible = true; sleigh.position.set(8, 1.2, 3); sleigh.rotation.set(0, -0.6, 0.04); }
+    else {
+    if (sleighT0 < 0 && t > nextSleigh && sleigh.children.length) {
+      sleighT0 = t;
+      // 这一趟挑两户人家
+      const ids = chims.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, 2);
+      dropPlan = ids.map(i => ({ i, u: chimU[i] - 0.025, done: false }));
+    }
     if (sleighT0 >= 0) {
-      const u = (t - sleighT0) / 14;
+      const u = (t - sleighT0) / DUR;
       if (u >= 1) { sleigh.visible = false; sleighT0 = -1; nextSleigh = t + rand(12, 20); }
       else {
         sleigh.visible = true;
-        sleigh.position.lerpVectors(from, to, u); sleigh.position.y += Math.sin(u * Math.PI) * 3 + Math.sin(t * 2) * 0.35;
-        sleigh.rotation.set(0, -Math.atan2(to.z - from.z, to.x - from.x) - (SLEIGH_TEST ? 0.6 : 0), Math.sin(t * 1.6) * 0.05 + 0.06);
+        route.getPointAt(u, sleigh.position); sleigh.position.y += Math.sin(t * 2) * 0.25;
+        route.getPointAt(Math.min(1, u + 0.01), look);
+        sleigh.rotation.set(0, -Math.atan2(look.z - sleigh.position.z, look.x - sleigh.position.x), Math.sin(t * 1.6) * 0.04 + (look.y - sleigh.position.y) * 0.3);
         if (Math.random() < dt * 35) {
           const sp = sparks[sparkI = (sparkI + 1) % sparks.length];
           sp.s.position.copy(sleigh.localToWorld(tmp.set(-3.4 + rand(-0.4, 0.4), 0.4 + rand(-0.3, 0.3), rand(-1, 1)))); sp.life = 1; sp.s.visible = true;
         }
+        // 快到选中的烟囱时，丢下一份礼物
+        dropPlan.forEach(d => {
+          if (d.done || u < d.u) return; d.done = true;
+          const [c, rb] = GIFT_STYLE[Math.floor(Math.random() * GIFT_STYLE.length)];
+          const m = makeGiftMesh(0.32, 0.3, 0.3, c, rb); m.material = m.material.clone(); m.material.fog = false; scene.add(m);
+          drops.push({ m, from: sleigh.localToWorld(new THREE.Vector3(-0.8, 0.6, 0)), to: chims[d.i].clone(), t0: t, spin: rand(-6, 6) });
+        });
+      }
+    }
+    }
+    // 礼物先抛到烟囱口，再直直掉进去，掉到地底下就删掉
+    for (let k = drops.length - 1; k >= 0; k--) {
+      const d = drops[k], e = t - d.t0, T1 = 1.1;
+      if (e < T1) {
+        const s = e / T1; d.m.position.lerpVectors(d.from, d.to, s); d.m.position.y += Math.sin(s * Math.PI) * 1.2 + 0.4 * (1 - s);
+        d.m.rotation.set(e * d.spin * 0.3, e * d.spin, 0);
+      } else {
+        d.m.position.set(d.to.x, d.to.y + 0.4 - (e - T1) * (e - T1) * 9, d.to.z); d.m.rotation.x *= 0.9;
+        if (d.m.position.y < groundH(d.to.x, d.to.z) - 1) { scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); drops.splice(k, 1); }
       }
     }
     sparks.forEach(sp => { if (sp.life <= 0) return; sp.life -= dt / 1.6; sp.s.position.y -= dt * 0.6; sp.s.material.opacity = Math.max(0, sp.life); sp.s.scale.setScalar(0.6 * sp.life + 0.15); if (sp.life <= 0) sp.s.visible = false; });
