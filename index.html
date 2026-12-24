@@ -575,7 +575,7 @@ const skyEggs = (() => {
   // 金色小星光拖尾
   const sparkTex = glowTexture([[0, 'rgba(255,240,190,1)'], [.3, 'rgba(255,210,120,.4)'], [1, 'rgba(0,0,0,0)']]);
   const sparks = Array.from({ length: 40 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.visible = false; scene.add(s); return { s, life: 0 }; });
-  let sparkI = 0, santaT0 = -1, nextSanta = 20;
+  let sparkI = 0, santaT0 = -1, nextSanta = 15;
   // 从左往右飞：驯鹿在前，雪橇在后
   const from = new THREE.Vector3(-70, 13, -62), to = new THREE.Vector3(55, 19, -72), tmp = new THREE.Vector3();
   return function update(t, dt) {
@@ -594,7 +594,7 @@ const skyEggs = (() => {
     if (santaT0 < 0 && t > nextSanta) santaT0 = t;
     if (santaT0 >= 0) {
       const u = (t - santaT0) / 16;
-      if (u >= 1) { santa.visible = false; santaT0 = -1; nextSanta = t + rand(35, 55); }
+      if (u >= 1) { santa.visible = false; santaT0 = -1; nextSanta = t + rand(12, 20); }
       else {
         santa.visible = true;
         santa.position.lerpVectors(from, to, u); santa.position.y += Math.sin(u * Math.PI) * 3 + Math.sin(t * 2.2) * 0.4;
@@ -950,10 +950,14 @@ function updateGifts(dt, t) {
   }
 }
 // 撤回时挑一份能拿走的：自己那份，上面压着东西就拿最上面那个
+// 已经被别的奶蛙"认领"的礼物不能再拿，这样一次撤回很多只时，每只都能拿到不同的一份
 function giftToTake(m) {
-  let gf = m.gift && m.gift.state !== 'gone' ? m.gift : gifts.filter(g => g.state === 'rest' || g.state === 'fall').pop();
+  const free = g => g && g.state !== 'gone' && g.state !== 'carry' && !g.claimed;
+  let gf = free(m.gift) ? m.gift : null;
+  if (!gf) gf = gifts.filter(g => free(g) && (g.state === 'rest' || g.state === 'fall')).pop();
   if (!gf) return null;
-  for (let k = 0; k < 5; k++) { const top = gifts.find(o => o.spec.under === gf); if (!top) break; gf = top; }
+  for (let k = 0; k < 5; k++) { const top = gifts.find(o => o.spec.under === gf && free(o)); if (!top) break; gf = top; }
+  gf.claimed = true;
   if (gf !== m.gift) { const owner = mochis.find(o => o.gift === gf); if (owner) owner.gift = m.gift; m.gift = gf; }
   return gf;
 }
@@ -1325,7 +1329,7 @@ function launch(m, delay, fromNozzle, gentle) {
   mid.y += fromNozzle ? 1.6 : gentle ? Math.min(0.5, dist * 0.3) : 1.2 + Math.random() * 0.6;
   // 新奶蛙沿树外侧飞，不穿过树干
   if (fromNozzle) { const out = new THREE.Vector3(s.p.x, 0, s.p.z).normalize().multiplyScalar(1.4); mid.add(out); }
-  m.fly = { t0: clockT + delay, dur: fromNozzle ? 1.25 : gentle ? 0.7 + Math.min(0.5, dist * 0.15) : rand(1.0, 1.5), from, mid, slot: s, grow: fromNozzle, yaw0: m.yaw };
+  m.fly = { t0: clockT + delay, dur: fromNozzle ? 1.25 : gentle ? 0.7 + Math.min(0.5, dist * 0.15) : rand(1.0, 1.5), from, mid, slot: s, grow: fromNozzle, gentle: !!gentle, yaw0: m.yaw };
 }
 function relayout() {
   if (mode === 'tree') { mochis.forEach(m => m.treeSlot = null); assignTreeSlots(null); }
@@ -1508,7 +1512,9 @@ function updateMochis(dt, t) {
         else m.scale += (m.baseScale * target.s - m.scale) * Math.min(1, dt * 5);
         if (f.grow && u < 0.25) { m.sq = 0.35 * (1 - u * 4); } // 被挤出来时拉长
         if (u >= 1) {
-          m.fly = null; m.landed = true; m.sqV -= 4.2; m.swayV += rand(-2, 2);
+          // 只是挪个位置的奶蛙轻轻落下，不再弹
+          m.fly = null; m.landed = true;
+          if (f.gentle) m.swayV += rand(-0.6, 0.6); else { m.sqV -= 4.2; m.swayV += rand(-2, 2); }
           if (f.grow) sfx.pop();
         }
       } else if (f.grow) { m.scale = 0.0001; }
@@ -1772,7 +1778,9 @@ function setCount(n) {
   sfx.init();
   n = clamp(Math.round(n) || 0, MINM, MAXM);
   let cur = liveCount(), i = 0;
-  while (cur < n) { addMochi({ style: 'courier', delay: (i++) * Math.max(0.05, 0.25 - (n - cur) * 0.004) }); cur++; }
+  // 一整批在固定的 2.5 秒内依次出发，间隔均匀，不会拖出零散的几只
+  const gap = Math.min(0.25, 2.5 / Math.max(1, n - cur));
+  while (cur < n) { addMochi({ style: 'courier', delay: (i++) * gap }); cur++; }
   while (cur > n) { removeMochi(); cur--; }
   state.count = liveCount(); save();
 }
@@ -1791,7 +1799,8 @@ $('addTen').onclick = () => { sfx.init(); for (let i = 0; i < 10; i++) addMochi(
 $('bParty').onclick = () => { sfx.init(); party(); };
 function startMusic(quiet) {
   if (sfx.playing) return;
-  sfx.play(k => { const m = mochis[(k * 7) % Math.max(1, mochis.length)]; if (m) { m.sqV -= 3; m.hopV = Math.max(m.hopV, 2); } ribbonU.uBoost.value = 1.8; });
+  // 以前每个音符都让一只奶蛙跳一下，看起来像莫名其妙乱弹；现在只让灯带跟着亮
+  sfx.play(() => { ribbonU.uBoost.value = 1.8; });
   if (sfx.playing) { $('bMusic').classList.add('on'); if (!quiet) toast('水晶八音盒 · 自动演奏'); }
 }
 $('bMusic').onclick = () => {
@@ -1980,6 +1989,11 @@ function step(dt) {
   }
   snow.geometry.attributes.position.needsUpdate = true;
 
+  if (location.hash.includes('cnttest')) {
+    if (!step._c1 && t > 16) { step._c1 = 1; setCount(200); }
+    if (!step._c2 && t > 32) { step._c2 = 1; setCount(45); }
+    if (!step._c3 && t > 48) { step._c3 = 1; setCount(120); undoN(10); }
+  }
   if (location.hash.includes('undotest') && !step._u && t > 20) { step._u = 1; for (let k = 0; k < 5; k++) removeMochi(); }
   updateMochis(dt, t);
   updateGifts(dt, t);
