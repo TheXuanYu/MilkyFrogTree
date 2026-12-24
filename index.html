@@ -1210,22 +1210,37 @@ const frogMat = new THREE.ShaderMaterial({
   fragmentShader: `
     uniform sampler2D uAtlas;
     varying vec2 vUv; varying float vFrame; varying float vFlip; varying vec4 vTint;
-    vec4 cell(float idx){
+    vec4 cellAt(float idx, vec2 off){
       float c = mod(idx, 3.0), r = floor(idx / 3.0 + 0.001);
-      vec2 l = clamp(vUv, vec2(0.004), vec2(0.996));
+      vec2 l = clamp(vUv + off, vec2(0.004), vec2(0.996));
       if (vFlip > 0.5 && idx > 0.5 && idx < 7.5) l.x = 1.0 - l.x;
       return texture2D(uAtlas, (vec2(c, 2.0 - r) + l) / 3.0);
     }
+    vec4 cell(float idx){ return cellAt(idx, vec2(0.0)); }
+    // 绿眼睛：绿得比红、蓝都多
+    float eyeOf(vec4 s){ return step(0.45, s.a) * smoothstep(0.02, 0.08, s.g - s.r) * step(s.b, s.g); }
     void main(){
       float i0 = clamp(floor(vFrame), 0.0, 8.0), i1 = min(i0 + 1.0, 8.0);
-      vec4 t = mix(cell(i0), cell(i1), smoothstep(0.0, 1.0, vFrame - i0));
+      float fr = smoothstep(0.0, 1.0, vFrame - i0), ii = fr < 0.5 ? i0 : i1;
+      vec4 t = mix(cell(i0), cell(i1), fr);
       if (t.a < 0.45) discard;
+      // 眼睛离远了会被糊掉：往外扩一圈，看起来更大更清楚
+      float e = eyeOf(cell(ii)), d = 0.011;
+      e = max(e, max(max(eyeOf(cellAt(ii, vec2(d, 0.0))), eyeOf(cellAt(ii, vec2(-d, 0.0)))), max(eyeOf(cellAt(ii, vec2(0.0, d))), eyeOf(cellAt(ii, vec2(0.0, -d))))));
+      // 眼睛内部（四周都还是眼睛）放一个小白光点，眼睛看起来睁着、有神
+      float dd = 0.009;
+      float inner = eyeOf(cellAt(ii, vec2(dd, 0.0))) * eyeOf(cellAt(ii, vec2(-dd, 0.0))) * eyeOf(cellAt(ii, vec2(0.0, dd))) * eyeOf(cellAt(ii, vec2(0.0, -dd)));
+      float hl = inner * (1.0 - eyeOf(cellAt(ii, vec2(-0.016, 0.016))));
       vec3 c = pow(t.rgb, vec3(2.2));
       // 换釉色：只改黄色的身体，绿眼睛和灰手不动
       float yellow = smoothstep(0.08, 0.3, t.r - t.b) * step(t.g, t.r * 1.02);
       float lum = dot(c, vec3(0.3, 0.59, 0.11));
       vec3 tinted = vTint.rgb * lum / 0.42;
       c = mix(c, tinted, yellow * vTint.a);
+      // 薄荷绿的眼睛，深一点的边，中间一个小亮点
+      c = mix(c, vec3(0.03, 0.10, 0.06), e * (1.0 - inner));
+      c = mix(c, vec3(0.10, 0.48, 0.26), e * inner);
+      c = mix(c, vec3(0.9), hl);
       gl_FragColor = vec4(c, 1.0);
     }`
 });
