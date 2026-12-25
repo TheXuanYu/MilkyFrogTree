@@ -132,17 +132,21 @@
   <button class="ib" id="bHome" data-tip="回到正面"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg></button>
 </div>
 
-<div id="hint">点奶蛙戳一戳 · 拖动旋转 · 滚轮缩放 · 点星星欢庆</div>
+<div id="hint">点礼物拆心愿 · 点奶蛙戳一戳 · 拖动旋转 · 点星星欢庆</div>
 <div id="toast" class="glass"></div>
 
 <div class="modal" id="mWrite"><div class="paper"><div class="seal">✦</div>
   <h3>写给圣诞老人</h3>
   <textarea id="wishTxt" maxlength="140" placeholder="明年，我希望……"></textarea>
-  <div class="row"><button id="wCancel">先不写</button><button class="ok" id="wOk">封好，挂上树</button></div>
+  <div class="row"><button id="wCancel">先不写</button><button class="ok" id="wOk">放进礼物盒</button></div>
 </div></div>
 <div class="modal" id="mRead"><div class="paper"><div class="seal">✦</div>
-  <h3>一封心愿</h3><div class="txt" id="readTxt"></div>
-  <div class="row"><button id="rDel">取下来</button><button class="ok" id="rOk">收好</button></div>
+  <h3>礼物里的心愿</h3><div class="txt" id="readTxt"></div>
+  <div class="row"><button class="ok" id="rOk">收下啦</button></div>
+</div></div>
+<div class="modal" id="mPhoto"><div class="paper" style="width:min(440px,90vw)"><div class="seal">✦</div>
+  <h3>树上的照片</h3><img id="photoBig" style="display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:3px;background:#f3e8d2">
+  <div class="row"><button id="pDel">取下来</button><button class="ok" id="pOk">挂回去</button></div>
 </div></div>
 
 <script src="lib/three.min.js"></script>
@@ -317,15 +321,26 @@ scene.add(sky);
 // ---- 圣诞夜景：雪地、远山松林、小木屋、月亮 ----
 const sm01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const MM = (pos, rot = [0, 0, 0], scl = [1, 1, 1]) => new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scl));
+// 平台：木屋和松树脚下把雪地抹平，房子和树不会一半埋进雪坡里
+const groundPads = [];
 function groundH(x, z) {
+  let h = groundBase(x, z);
+  for (const p of groundPads) {
+    const dx = x - p.x, dz = z - p.z; if (dx > p.r1 || dx < -p.r1 || dz > p.r1 || dz < -p.r1) continue;
+    const w = 1 - sm01(p.r0, p.r1, Math.hypot(dx, dz)); if (w > 0) h += (p.h - h) * w;
+  }
+  return h;
+}
+function groundBase(x, z) {
   const d = Math.hypot(x, z), k = sm01(9, 36, d);
-  return k * (1.5 * Math.sin(x * 0.09 + 1.3) * Math.cos(z * 0.08) + 1.0 * Math.sin(x * 0.21 - z * 0.17) + 0.5 * Math.cos(z * 0.33 + x * 0.05))
+  return k * (1.5 * Math.sin(x * 0.09 + 1.3) * Math.cos(z * 0.08) + 0.7 * Math.sin(x * 0.21 - z * 0.17) + 0.35 * Math.cos(z * 0.33 + x * 0.05))
     + k * k * 5 + sm01(10, 18, d) * (0.35 * Math.sin(x * 0.55 + z * 0.3) * Math.sin(z * 0.6 - 0.4) + 0.15 * Math.sin(x * 1.1 - z * 0.9));
 }
 scene.fog = new THREE.FogExp2(C(0x08131d), 0.019);
 // 雪地
 const groundGeo = new THREE.PlaneGeometry(170, 170, 220, 220); groundGeo.rotateX(-Math.PI / 2);
-{ const pa = groundGeo.attributes.position; for (let i = 0; i < pa.count; i++) pa.setY(i, groundH(pa.getX(i), pa.getZ(i))); groundGeo.computeVertexNormals(); }
+function shapeGround() { const pa = groundGeo.attributes.position; for (let i = 0; i < pa.count; i++) pa.setY(i, groundH(pa.getX(i), pa.getZ(i))); pa.needsUpdate = true; groundGeo.computeVertexNormals(); groundGeo.computeBoundingSphere(); }
+shapeGround();
 const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ color: C(0x44546c), roughness: 0.85, metalness: 0, envMapIntensity: 0.12 }));
 scene.add(ground);
 // 雪地上的闪光
@@ -339,7 +354,11 @@ scene.add(makeGlowPoints(2200, (i, c) => {
 const CABINS = [];
 for (let i = 0; i < 7; i++) {
   const a = Math.PI + (i - 3) * 0.24 + rand(-0.05, 0.05), r = rand(36, 44), s = rand(1.0, 1.4);
-  CABINS.push({ a, r, s, x: Math.sin(a) * r, z: Math.cos(a) * r, R: Math.hypot(3 * s, 2.5 * s) / 2 + 1.0 });
+  const c = { a, r, s, x: Math.sin(a) * r, z: Math.cos(a) * r, R: Math.hypot(3 * s, 2.5 * s) / 2 + 1.0 };
+  CABINS.push(c);
+  // 屋子和门前栅栏那一圈都抹平，再慢慢过渡回雪坡
+  const fx = c.x * (1 - 2 * s / r), fz = c.z * (1 - 2 * s / r);
+  groundPads.push({ x: fx, z: fz, h: groundBase(c.x, c.z), r0: c.R + 2.2 * s, r1: c.R + 6 * s });
 }
 // 远处松林：一层层下垂的枝叶，枝梢参差，积雪落在每层的上半截（顶点颜色，一次画完）
 function pineTier(R, H, y, seed, green, snowAmt) {
@@ -385,13 +404,22 @@ for (let i = 0; i < PINES; i++) {
         || Math.hypot(c.x * (1 - 4.5 / c.r) - x, c.z * (1 - 4.5 / c.r) - z) < 3 + pr * 0.6); // 屋前留出空地，别挡住房子
   } while (!ok && tries < 60);
   if (!ok) { x = 0; z = -200; } // 实在放不下就放到看不见的地方
-  const y = groundH(x, z) - 0.15;
-  pineSpots.push({ x, z, s, y, pr, fir });
+  // 树脚下取一圈里最低的雪面做平台，枝叶就不会插进上坡那一侧的雪里
+  let hmin = groundH(x, z);
+  for (let k = 0; k < 8; k++) { const t = k / 8 * Math.PI * 2; hmin = Math.min(hmin, groundH(x + Math.sin(t) * pr * 0.8, z + Math.cos(t) * pr * 0.8)); }
+  groundPads.push({ x, z, h: hmin, r0: pr * 0.9, r1: pr * 1.8 });
+  const y = hmin - 0.1;
+  pineSpots.push({ x, z, s, y, pr, fir, ry: rand(0, 6), rz: rand(-0.03, 0.03), sy: rand(0.95, 1.3) });
   const im = fir ? firs : spruces, j = fir ? i : i - NFIR;
-  im.setMatrixAt(j, MM([x, y, z], [0, rand(0, 6), rand(-0.03, 0.03)], [s, s * rand(0.95, 1.3), s]));
   im.setColorAt(j, new THREE.Color().setHSL(0, 0, rand(0.8, 1.15)));
 }
+// 平台互相叠加后，每棵树按最终的雪面高度再放一次
+pineSpots.forEach((p, i) => {
+  p.y = groundH(p.x, p.z) - 0.1;
+  (p.fir ? firs : spruces).setMatrixAt(p.fir ? i : i - NFIR, MM([p.x, p.y, p.z], [0, p.ry, p.rz], [p.s, p.s * p.sy, p.s]));
+});
 scene.add(firs, spruces);
+shapeGround(); // 平台都定好了，重新捏一遍雪地
 // 有几棵松树挂着彩灯
 {
   const lit = pineSpots.filter((p, i) => p.fir && i % 4 === 0 && Math.hypot(p.x, p.z) < 50).slice(0, 26), per = 30;
@@ -589,14 +617,26 @@ function updateSmoke(t) {
     [-1, 1].forEach(e => add(new THREE.SphereGeometry(0.035, 8, 6), MM([e * 0.1, 2.03, 0.27]), 0x111111));
     for (let k = 0; k < 5; k++) { const th = -0.5 + k * 0.25; add(new THREE.SphereGeometry(0.022, 6, 4), MM([Math.sin(th) * 0.24, 1.84 - Math.cos(th) * 0.03 - 0.06 * (1 - Math.abs(k - 2) / 2), 0.25]), 0x111111); }
     [1.22, 1.38, 1.54].forEach(h => add(new THREE.SphereGeometry(0.04, 8, 6), MM([0, h, 0.43 - Math.abs(h - 1.38) * 0.35]), 0x111111));
-    add(new THREE.TorusGeometry(0.33, 0.07, 8, 22), MM([0, 1.68, 0], [Math.PI / 2, 0, 0]), n % 2 ? 0x2f6fb0 : 0xc8312f); // 围巾
-    add(new THREE.BoxGeometry(0.12, 0.42, 0.03), MM([0.16, 1.5, 0.3], [0.2, 0, 0.15]), n % 2 ? 0x2f6fb0 : 0xc8312f);
+    // 围巾：一圈刚好箍在脖子上，垂下来的一截贴着肚子的弧面往下走（不穿进身体）
+    const SC = n % 2 ? 0x2f6fb0 : 0xc8312f, SC2 = n % 2 ? 0xdfe8f3 : 0xf3d27a;
+    add(new THREE.TorusGeometry(0.235, 0.068, 10, 26), MM([0, 1.7, 0], [Math.PI / 2, 0, 0], [1, 1, 0.85]), SC);
+    const bodyR = yy => 0.44 * Math.sqrt(Math.max(0, 1 - Math.pow((yy - 1.32) / 0.42, 2)));
+    const tail = []; for (let k = 0; k <= 5; k++) { const yy = 1.66 - k * 0.075, rr = bodyR(yy) + 0.03, th = 0.55 + k * 0.03; tail.push(new THREE.Vector3(Math.sin(th) * rr, yy, Math.cos(th) * rr)); }
+    const seg = new THREE.BoxGeometry(0.11, 1, 0.025), up = new THREE.Vector3(0, 1, 0);
+    for (let k = 0; k < 5; k++) {
+      const p0 = tail[k], p1 = tail[k + 1], dir = p1.clone().sub(p0), len = dir.length();
+      const q = new THREE.Quaternion().setFromUnitVectors(up, dir.normalize());
+      const nrm = new THREE.Vector3(p0.x, 0, p0.z).normalize(), yawQ = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(nrm.x, nrm.z));
+      const m = new THREE.Matrix4().compose(p0.clone().add(p1).multiplyScalar(0.5), q.multiply(yawQ), new THREE.Vector3(1, len + 0.01, 1));
+      add(seg, m, k === 2 ? SC2 : SC); // 中间一道条纹
+    }
+    for (let k = 0; k < 4; k++) { const e = tail[5], th = 0.55 + 0.15 + (k - 1.5) * 0.06; add(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 4), MM([e.x + Math.sin(th) * 0.0 + (k - 1.5) * 0.025 * Math.cos(th), e.y - 0.03, e.z - (k - 1.5) * 0.025 * Math.sin(th)]), SC); } // 流苏
     add(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 18), MM([0, 2.2, 0]), 0x16181c); // 帽檐
     add(new THREE.CylinderGeometry(0.19, 0.2, 0.32, 18), MM([0, 2.37, 0]), 0x16181c);
     add(new THREE.CylinderGeometry(0.205, 0.205, 0.06, 18), MM([0, 2.25, 0]), 0xc8312f);
     [-1, 1].forEach(e => { // 树枝手臂
       add(new THREE.CylinderGeometry(0.02, 0.03, 0.75, 6), MM([e * 0.68, 1.48, 0], [0, 0, e * 1.0]), 0x3a2616);
-      add(new THREE.CylinderGeometry(0.012, 0.02, 0.22, 5), MM([e * 0.93, 1.72, 0], [0, 0, -e * 0.2]), 0x3a2616);
+      add(new THREE.CylinderGeometry(0.012, 0.02, 0.22, 5), MM([e * 0.9, 1.43, 0], [0, 0, -e * 0.5]), 0x3a2616); // 小枝杈，长在手臂上
     });
     for (let k = 0; k < 4; k++) add(ball, MM([rand(-0.7, 0.7), 0.05, rand(-0.7, 0.7)], [0, 0, 0], [rand(0.25, 0.45), 0.12, rand(0.25, 0.45)]), 0xdfe8f3);
   });
@@ -809,12 +849,12 @@ const skyEggs = (() => {
     }
     // 礼物先抛到烟囱口，再直直掉进去，掉到地底下就删掉
     for (let k = drops.length - 1; k >= 0; k--) {
-      const d = drops[k], e = t - d.t0, T1 = 1.1;
+      const d = drops[k], e = t - d.t0, T1 = 2.0; // 慢慢飘到烟囱口
       if (e < T1) {
         const s = e / T1; d.m.position.lerpVectors(d.from, d.to, s); d.m.position.y += Math.sin(s * Math.PI) * 1.2 + 0.4 * (1 - s);
         d.m.rotation.set(e * d.spin * 0.3, e * d.spin, 0);
       } else {
-        d.m.position.set(d.to.x, d.to.y + 0.4 - (e - T1) * (e - T1) * 9, d.to.z); d.m.rotation.x *= 0.9;
+        d.m.position.set(d.to.x, d.to.y + 0.4 - (e - T1) * (e - T1) * 3.2, d.to.z); d.m.rotation.x *= 0.9;
         if (d.m.position.y < groundH(d.to.x, d.to.z) - 1) { scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); drops.splice(k, 1); }
       }
     }
@@ -1132,8 +1172,55 @@ function newGiftSpot() {
 function createGift() {
   const spec = newGiftSpot(), [col, rib] = GIFT_STYLE[giftSeq++ % GIFT_STYLE.length];
   const g = makeGiftMesh(spec.w, spec.hh, spec.d, col, rib); g.visible = false; scene.add(g);
-  const gf = { g, spec, state: 'wait', vy: 0, sq: 0, sqV: 0, carrier: null, dropAt: 0 };
+  const gf = { g, spec, state: 'wait', vy: 0, sq: 0, sqV: 0, carrier: null, dropAt: 0, col, rib };
   gifts.push(gf); return gf;
+}
+// ---- 拆礼物：先鼓起来抖两下，然后"嘭"地炸开：闪光 + 碎片 + 礼花，盒子消失，弹出一条心愿 ----
+const giftFx = [], flashTex = glowTexture([[0, 'rgba(255,250,225,1)'], [.25, 'rgba(255,215,140,.55)'], [1, 'rgba(0,0,0,0)']]);
+const shardG = new THREE.BoxGeometry(1, 1, 1), ribbonG = new THREE.BoxGeometry(1, 0.25, 0.06);
+function openGift(gf) {
+  if (gf.opening || gf.state !== 'rest') return;
+  gf.opening = true; gf.claimed = true; gf.openT = clockT;
+}
+function popGift(gf) {
+  const p = gf.g.position.clone(), w = gf.spec.w;
+  // 闪光
+  const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  fl.position.copy(p); scene.add(fl); giftFx.push({ o: fl, kind: 'flash', life: 0, max: 0.55 });
+  // 碎片：盒子颜色的纸片 + 丝带条，往外往上飞，转着落下
+  for (let k = 0; k < 34; k++) {
+    const rib = k % 3 === 0, mat = new THREE.MeshStandardMaterial({ color: C(rib ? gf.rib : gf.col), roughness: 0.5, metalness: 0.1, transparent: true });
+    const m = new THREE.Mesh(rib ? ribbonG : shardG, mat), s = rand(0.05, 0.11) * (w / 0.4);
+    m.scale.set(s * (rib ? 2.2 : 1), s * (rib ? 1 : 0.18), s);
+    m.position.copy(p).add(new THREE.Vector3(rand(-0.5, 0.5) * w, rand(-0.3, 0.5) * gf.spec.hh, rand(-0.5, 0.5) * w));
+    const a = rand(0, Math.PI * 2), sp = rand(2.2, 5.0);
+    m.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6)); scene.add(m);
+    giftFx.push({ o: m, kind: 'shard', life: 0, max: rand(1.2, 1.9), v: new THREE.Vector3(Math.sin(a) * sp * 0.6, rand(3.5, 6.5), Math.cos(a) * sp * 0.6), av: new THREE.Vector3(rand(-9, 9), rand(-9, 9), rand(-9, 9)) });
+  }
+  // 礼花：屏幕上一大朵 + 稍后上方再开两朵小的
+  if (window.confetti) {
+    const v = p.clone().project(camera), o = { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+    const cols = ['#fff3c4', '#f8ce46', '#ff8aa0', '#9be7ff', '#b7f59a', '#ffffff'];
+    confetti({ particleCount: 110, spread: 360, startVelocity: 26, gravity: 0.9, scalar: 0.9, ticks: 160, origin: o, colors: cols, shapes: ['square', 'circle', 'star'] });
+    setTimeout(() => confetti({ particleCount: 50, spread: 360, startVelocity: 16, scalar: 0.7, ticks: 120, origin: { x: o.x - 0.05, y: o.y - 0.16 }, colors: cols, shapes: ['star'] }), 180);
+    setTimeout(() => confetti({ particleCount: 50, spread: 360, startVelocity: 16, scalar: 0.7, ticks: 120, origin: { x: o.x + 0.06, y: o.y - 0.2 }, colors: cols, shapes: ['star', 'circle'] }), 340);
+  }
+  const owner = mochis.find(m => m.gift === gf); if (owner) owner.gift = null;
+  deleteGift(gf);
+  setTimeout(() => openRead(randomWish()), 650);
+}
+function updateGiftFx(dt) {
+  for (let i = giftFx.length - 1; i >= 0; i--) {
+    const f = giftFx[i]; f.life += dt; const u = f.life / f.max;
+    if (u >= 1) { scene.remove(f.o); f.o.material.dispose(); giftFx.splice(i, 1); continue; }
+    if (f.kind === 'flash') { const s = 0.6 + u * 3.2; f.o.scale.set(s, s, 1); f.o.material.opacity = 1 - u; }
+    else {
+      f.v.y -= 9 * dt; f.v.multiplyScalar(1 - dt * 0.8); f.o.position.addScaledVector(f.v, dt);
+      if (f.o.position.y < 0.02) { f.o.position.y = 0.02; f.v.set(f.v.x * 0.3, 0, f.v.z * 0.3); f.av.multiplyScalar(0.2); }
+      f.o.rotation.x += f.av.x * dt; f.o.rotation.y += f.av.y * dt; f.o.rotation.z += f.av.z * dt;
+      f.o.material.opacity = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+    }
+  }
 }
 function deleteGift(gf) {
   scene.remove(gf.g); gf.g.geometry.dispose(); gf.state = 'gone';
@@ -1151,6 +1238,15 @@ function dropGiftFromSky(gf, delay) { gf.state = 'pending'; gf.dropAt = clockT +
 function updateGifts(dt, t) {
   for (let i = gifts.length - 1; i >= 0; i--) {
     const gf = gifts[i], g = gf.g;
+    if (gf.opening) { // 鼓起来、抖一抖，0.32 秒后炸开
+      const k = (t - gf.openT) / 0.32;
+      if (k >= 1) { popGift(gf); continue; }
+      const s = 1 + 0.28 * k * k;
+      g.scale.set(s, s * (1 + 0.08 * Math.sin(k * 40)), s);
+      g.rotation.set(Math.sin(k * 55) * 0.08 * k, gf.spec.yaw + Math.sin(k * 47) * 0.1 * k, Math.cos(k * 51) * 0.08 * k);
+      g.position.y = gf.spec.rest + gf.spec.hh * 0.14 * k;
+      continue;
+    }
     if (gf.state === 'pending' && t >= gf.dropAt) { gf.state = 'fall'; gf.vy = -2; g.visible = true; g.position.set(gf.spec.pos.x, 11, gf.spec.pos.z); g.rotation.set(rand(-0.5, 0.5), rand(0, 6), rand(-0.5, 0.5)); }
     if (gf.state === 'wait' && gf.carrier && gf.carrier.path && t >= gf.carrier.path.t0) gf.state = 'carry';
     if (gf.state === 'carry') {
@@ -1867,7 +1963,7 @@ function setGlaze(idx) {
 const hangs = [];
 function hangSpot(k) {
   const h = 0.12 + ((k * 0.37) % 0.66), th = k * 2.1 + 0.9 + Math.PI;
-  const r = coneR(h) + 0.18;
+  const r = coneR(h) + 0.42; // 挂在奶蛙外面一点，不被挡住
   return { p: new THREE.Vector3(Math.sin(th) * r, treeY(h) + 0.05, Math.cos(th) * r), yaw: th };
 }
 function addHang(obj, kind, data) {
@@ -1886,12 +1982,14 @@ function addPhoto(src, persist = true) {
   const img = new Image();
   img.onload = () => {
     const tex = new THREE.Texture(img); tex.encoding = THREE.sRGBEncoding; tex.needsUpdate = true; tex.anisotropy = 4;
-    const ar = img.width / img.height, w = ar >= 1 ? 0.62 : 0.62 * ar, h = ar >= 1 ? 0.62 / ar : 0.62;
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, h + 0.17, 0.025), new THREE.MeshStandardMaterial({ color: C(0xfbf6ec), roughness: 0.7 }));
+    // 大小和树上的彩球差不多，有大有小（长边 0.2~0.34）
+    const L = 0.2 + ((state.photos.indexOf(src) * 7 + hangs.length * 3) % 8) / 7 * 0.14;
+    const ar = img.width / img.height, w = ar >= 1 ? L : L * ar, h = ar >= 1 ? L / ar : L, bd = L * 0.07, bt = L * 0.2;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + bd * 2, h + bd + bt, 0.018), new THREE.MeshStandardMaterial({ color: C(0xfbf6ec), roughness: 0.7 }));
     const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-    pic.position.set(0, 0.035, 0.0135); frame.add(pic);
-    const back = pic.clone(); back.rotation.y = Math.PI; back.position.z = -0.0135; frame.add(back);
-    frame.position.y = -(h + 0.17) / 2 + 0.17;
+    pic.position.set(0, (bt - bd) / 2, 0.0095); frame.add(pic);
+    const back = pic.clone(); back.rotation.y = Math.PI; back.position.z = -0.0095; frame.add(back);
+    frame.position.y = -(h + bd + bt) / 2 + 0.2;
     const wrap = new THREE.Group(); wrap.add(frame);
     addHang(wrap, 'photo', src);
     if (persist) { state.photos.push(src); save(); }
@@ -1911,17 +2009,110 @@ function wishTexture() {
   x.fillStyle = '#8a5a2b'; x.font = '18px serif'; x.fillText('Merry Christmas', 160, 190);
   const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
 }
-const wishTex = wishTexture();
-function addWish(text, persist = true) {
-  const side = new THREE.MeshStandardMaterial({ color: C(0xe9d4aa), roughness: 0.8 });
-  const face = new THREE.MeshStandardMaterial({ map: wishTex, roughness: 0.75 });
-  const card = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.42, 0.02), [side, side, side, side, face, face]);
-  card.position.y = -0.18;
-  const wrap = new THREE.Group(); wrap.add(card);
-  const h = addHang(wrap, 'wish', text);
-  if (persist) { state.wishes.push(text); save(); }
-  return h;
-}
+void wishTexture;
+// 心愿库：100 条预设 + 自己写的（state.wishes）。拆礼物时随机抽一条
+const WISHES = `愿你新的一年，每天醒来都有好心情
+愿你想见的人，都在下一个路口等你
+愿你的努力，都被温柔地看见
+愿你吃到的每一口，都刚好是喜欢的味道
+愿你所有的烦恼，都像雪一样落地就化
+愿你考试全会，蒙的全对
+愿你今年的头发，比去年多一点点
+愿你被这个世界温柔以待
+愿你的钱包鼓鼓，体重不增
+愿你身边永远有人陪你看烟花
+愿你的快乐不用解释，难过有人倾听
+愿你走过的路，都开满了花
+愿你心里的小火苗，一直亮着
+愿你每次抬头，都能看见星星
+愿你喜欢的人，也刚好喜欢你
+愿你所求皆如愿，所行化坦途
+愿你的冬天有热可可，夏天有冰西瓜
+愿你永远保有好奇心
+愿你每一个周末都阳光正好
+愿你出门遇贵人，在家有好梦
+愿你所有的等待都有回音
+愿你被爱，也有能力去爱
+愿你的小目标，一个一个都实现
+愿你永远年轻，永远热泪盈眶
+愿你的手机永远满格电
+愿你的快递明天就到
+愿你今年少熬夜，多睡觉
+愿你的猫猫狗狗都健健康康
+愿你和家人，岁岁平安
+愿你把日子过成诗
+愿你说的玩笑，都有人笑
+愿你的歌单首首好听
+愿你的生活有甜有暖有光
+愿你走出的每一步都算数
+愿你的计划都不被打乱
+愿你永远有说走就走的勇气
+愿你遇见的都是好人
+愿你心想的事儿都能成
+愿你永远不必为钱发愁
+愿你今年运气爆棚
+愿你的朋友圈，晒满幸福
+愿你的每一次出发，都有归期
+愿你温柔且有力量
+愿你在平凡的日子里，发现小惊喜
+愿你被一只奶蛙偷偷保佑
+愿你的笑容比圣诞树还亮
+愿你今年也能收到很多礼物
+愿你健康，是最大的财富
+愿你不慌不忙，自在生长
+愿你的晚霞每天都好看
+愿你能把喜欢的事做成事业
+愿你一觉醒来，雪落满窗
+愿你的书桌整整齐齐，心情也是
+愿你的勇气比困难多一点
+愿你天天开心，不止今天
+愿你走到哪里，都有灯为你亮着
+愿你把想去的地方都去一遍
+愿你每次许愿，都被圣诞老人听见
+愿你被好运砸中
+愿你的努力，终将闪闪发光
+愿你永远不用排队
+愿你吃火锅永远有你爱吃的
+愿你的好朋友一个都不走散
+愿你的成绩单让你笑出声
+愿你的工作轻松，工资翻倍
+愿你遇到难题，总有人递来答案
+愿你的冬天不冷，心也不冷
+愿你今年长高一点（或者瘦一点）
+愿你的梦想，不止是梦想
+愿你珍惜当下，也期待未来
+愿你永远有家可回
+愿你今天也是被奶蛙选中的人
+愿你一路繁花，一路欢笑
+愿你所有的不开心，都只是暂时的
+愿你的生活，平安喜乐
+愿你遇见更好的自己
+愿你的天空，总有彩虹
+愿你的每个早晨，都有热乎的早餐
+愿你的耳机里，永远有喜欢的歌
+愿你不被焦虑追赶
+愿你拥有一段说走就走的旅行
+愿你的善良，被世界温柔回应
+愿你在人群里，也能做自己
+愿你永远对生活充满热爱
+愿你的每一天，都比昨天好一点
+愿你的愿望清单，一条条被划掉
+愿你每次回头，都有人在
+愿你有吃不完的零食
+愿你的新年礼物，比圣诞袜还满
+愿你和喜欢的一切，好好相处
+愿你在下雪天，有人陪你堆雪人
+愿你走路带风，做事有光
+愿你今晚做个甜甜的梦
+愿你所有的期待，都不被辜负
+愿你永远有选择的自由
+愿你的小确幸，多到数不过来
+愿你的家人，身体健康
+愿你喝到的奶茶，都是全糖快乐
+愿你遇见的风景，都值得
+愿你的明天，比今天更闪亮
+圣诞快乐，愿你一直被幸福包围`.split('\n');
+function randomWish() { const pool = WISHES.concat(state.wishes || []); return pool[Math.floor(Math.random() * pool.length)]; }
 
 /* =========================================================
    9. 声音（八音盒 + 音效，带混响）
@@ -2017,7 +2208,7 @@ function pick(e) {
   const r = canvas.getBoundingClientRect();
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects([bodyIM, starMesh, ...hangs.map(h => h.obj)], true);
+  const hits = ray.intersectObjects([bodyIM, starMesh, ...hangs.map(h => h.obj), ...gifts.filter(g => g.state === 'rest' && !g.opening).map(g => g.g)], true);
   return hits[0] || null;
 }
 let down = null, idleTimer;
@@ -2028,10 +2219,12 @@ canvas.addEventListener('pointerup', e => {
   const h = pick(e); if (!h) return;
   if (h.object === bodyIM && h.instanceId != null) { poke(mochis[h.instanceId]); return; }
   if (h.object === starMesh) { party(); return; }
+  const gf = gifts.find(g => g.g === h.object);
+  if (gf) { openGift(gf); return; }
   let o = h.object; while (o && !o.userData.hang) o = o.parent;
   if (o) {
-    const hg = o.userData.hang; hg.swV += 6; sfx.bell(880, 0, 0.08, 1);
-    if (hg.kind === 'wish') { openRead(hg); }
+    const hg = o.userData.hang; hg.swV += 6;
+    if (hg.kind === 'photo') openPhoto(hg);
   }
 });
 let moveRaf = 0;
@@ -2044,7 +2237,7 @@ let toastT;
 function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
 function updateCount() {
   $('cnt').textContent = mochis.filter(m => !m.leaving).length;
-  $('wishBadge').textContent = hangs.filter(h => h.kind === 'wish').length || '';
+  $('wishBadge').textContent = (state.wishes && state.wishes.length) || '';
 }
 
 $('addOne').onclick = () => { sfx.init(); addMochi({ style: 'drop' }); state.count = mochis.filter(m => !m.leaving).length; save(); };
@@ -2111,16 +2304,19 @@ $('bWish').onclick = () => { $('wishTxt').value = ''; $('mWrite').classList.add(
 $('wCancel').onclick = () => $('mWrite').classList.remove('show');
 $('wOk').onclick = () => {
   const t = $('wishTxt').value.trim(); if (!t) { $('wishTxt').focus(); return; }
-  addWish(t); $('mWrite').classList.remove('show'); toast('心愿封好了，点信封可以再读'); sfx.bell(1046.5, 0, 0.1); sfx.bell(1318.5, 0.1, 0.1);
+  state.wishes.push(t); save(); updateCount(); $('mWrite').classList.remove('show'); toast('心愿放进礼物盒啦，拆礼物时说不定就会抽到它');
 };
-let reading = null;
-function openRead(h) { reading = h; $('readTxt').textContent = h.data; $('mRead').classList.add('show'); }
+function openRead(text) { $('readTxt').textContent = text; $('mRead').classList.add('show'); }
 $('rOk').onclick = () => $('mRead').classList.remove('show');
-$('rDel').onclick = () => {
-  if (!reading) return;
-  scene.remove(reading.g); hangs.splice(hangs.indexOf(reading), 1);
-  const i = state.wishes.indexOf(reading.data); if (i >= 0) state.wishes.splice(i, 1);
-  save(); updateCount(); $('mRead').classList.remove('show'); reading = null;
+// 照片：点开看大图，可以取下来
+let viewing = null;
+function openPhoto(h) { viewing = h; $('photoBig').src = h.data; $('mPhoto').classList.add('show'); }
+$('pOk').onclick = () => $('mPhoto').classList.remove('show');
+$('pDel').onclick = () => {
+  if (!viewing) return;
+  scene.remove(viewing.g); hangs.splice(hangs.indexOf(viewing), 1);
+  const i = state.photos.indexOf(viewing.data); if (i >= 0) state.photos.splice(i, 1);
+  save(); updateCount(); $('mPhoto').classList.remove('show'); viewing = null; toast('照片取下来了');
 };
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
 
@@ -2280,7 +2476,7 @@ function step(dt) {
   }
   if (location.hash.includes('undotest') && !step._u && t > 20) { step._u = 1; for (let k = 0; k < 5; k++) removeMochi(); }
   updateMochis(dt, t);
-  updateGifts(dt, t);
+  updateGifts(dt, t); updateGiftFx(dt);
   updateTrail(dt);
   updateSmoke(t);
   skyEggs(t, dt);
@@ -2310,7 +2506,9 @@ if (mode === 'tree') assignTreeSlots(null);
 }
 const savedWishes = state.wishes.slice(), savedPhotos = state.photos.slice();
 state.wishes = []; state.photos = [];
-savedWishes.forEach(w => { addWish(w, false); state.wishes.push(w); });
+state.wishes = savedWishes; // 心愿不再挂树上，只放进心愿库
+if (location.hash.includes('gifttest')) setInterval(() => { const g = gifts.find(g => g.state === 'rest' && !g.opening && g.g.position.z > 1); if (g) openGift(g); }, 1500);
+if (location.hash.includes('phototest')) for (let k = 0; k < 8; k++) { const cv = document.createElement('canvas'); cv.width = k % 2 ? 300 : 200; cv.height = 240; const x = cv.getContext('2d'); x.fillStyle = `hsl(${k * 45},70%,60%)`; x.fillRect(0, 0, 300, 240); x.fillStyle = '#fff'; x.font = '80px sans-serif'; x.fillText(k, 70, 160); addPhoto(cv.toDataURL(), false); }
 savedPhotos.forEach(p => { addPhoto(p, false); state.photos.push(p); });
 updateCount();
 setTimeout(() => $('hint').style.opacity = 0, 9000);
