@@ -1513,7 +1513,7 @@ function slotFor(i, n, t) {
       const N = Math.max(n, 30), a = (i % N) / N * Math.PI * 2, ring = Math.floor(i / N);
       const k = 0.2 - ring * 0.045;
       const x = 16 * Math.pow(Math.sin(a), 3) * k, y = (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * k;
-      return { p: new THREE.Vector3(x, 4.0 + y, 3.4 + Math.sin(i * 1.7) * 0.2), yaw: 0, s: 0.9 };
+      return { p: new THREE.Vector3(x, 4.0 + y, 3.4), yaw: 0, s: 0.9 }; // 所有奶蛙在同一个平面上，侧面看是一条直线
     }
     case 'orbit': {
       const a = i / n * Math.PI * 2 + t * 0.18, r = i % 2 ? 4.4 : 5.4, tilt = 0.32;
