@@ -192,6 +192,7 @@ const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
 const HOME_POS = new THREE.Vector3(0, 4.3, 19.5), HOME_TGT = new THREE.Vector3(0, 3.55, 0);
 camera.position.set(0, 8, 26);
 if (location.hash.includes('starcam')) { HOME_POS.set(0, 8.6, 4.2); HOME_TGT.set(0, 8.2, 0); }
+if (location.hash.includes('vilcam')) { HOME_POS.set(0, 10, -16); HOME_TGT.set(0, 3, -40); }
 if (location.hash.includes('deercam')) { HOME_POS.set(4.6, 2.3, 9.2); HOME_TGT.set(6.2, 1.9, 4.6); }
 if (location.hash.includes('close')) { HOME_POS.set(0.2, 1.0, 5.3); HOME_TGT.set(0, 0.75, 2.8); }
 
@@ -334,43 +335,66 @@ scene.add(makeGlowPoints(2200, (i, c) => {
   return { x, y: groundH(x, z) + 0.03, z, s: rand(0.9, 2.2) };
 }, { gain: 0.9, twinkle: 1 }));
 
-// 远处松林：五层下垂的枝叶，边缘参差，层层有积雪（平滑光照，一次画完）
-function pineTier(R, H, y, seed, color, snow) {
-  const g = new THREE.ConeGeometry(R, H, 22, 3, true), p = g.attributes.position;
+// 小木屋的位置先定下来，松树种的时候绕开它们（不再穿模）
+const CABINS = [];
+for (let i = 0; i < 7; i++) {
+  const a = Math.PI + (i - 3) * 0.24 + rand(-0.05, 0.05), r = rand(36, 44), s = rand(1.0, 1.4);
+  CABINS.push({ a, r, s, x: Math.sin(a) * r, z: Math.cos(a) * r, R: Math.hypot(3 * s, 2.5 * s) / 2 + 1.0 });
+}
+// 远处松林：一层层下垂的枝叶，枝梢参差，积雪落在每层的上半截（顶点颜色，一次画完）
+function pineTier(R, H, y, seed, green, snowAmt) {
+  const g = new THREE.ConeGeometry(R, H, 32, 5, true), p = g.attributes.position, col = [];
+  const G = C(green), S = C(0xa6b4c8), D = C(green).multiplyScalar(0.55), tmp = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), yy = p.getY(i), a = Math.atan2(z, x), t = (H / 2 - yy) / H; // t: 0 顶 → 1 底
-    const jag = 1 + t * t * (0.16 * Math.sin(a * 11 + seed) + 0.08 * Math.sin(a * 23 + seed * 2.1));
-    p.setXYZ(i, x * jag, yy - t * t * 0.06 * (1 + Math.sin(a * 11 + seed)), z * jag);
+    const br = Math.sin(a * 9 + seed), jag = 1 + Math.pow(t, 1.5) * (0.2 * br + 0.09 * Math.sin(a * 21 + seed * 2.3) + 0.05 * Math.sin(a * 37 + seed));
+    p.setXYZ(i, x * jag, yy - t * t * 0.08 * (1 + br) * R / 0.4, z * jag);
+    // 积雪：上半截白，雪线弯弯曲曲；枝梢尖上也挂一点
+    const line = 0.38 + 0.16 * Math.sin(a * 5 + seed * 3) + 0.08 * Math.sin(a * 13 + seed);
+    let m = 1 - sm01(line - 0.12, line + 0.08, t);
+    if (t > 0.8 && br > 0.55) m = Math.max(m, 0.7);
+    tmp.copy(G).lerp(D, sm01(0.75, 1, t) * 0.6).lerp(S, m * snowAmt);
+    col.push(tmp.r, tmp.g, tmp.b);
   }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
-  return { geo: g, mat: MM([0, y, 0]), color, mix: snow ? undefined : undefined };
+  return { geo: g, mat: MM([0, y, 0]), color: 0xffffff };
 }
-const pineGeo = (() => {
-  const parts = [{ geo: new THREE.CylinderGeometry(0.035, 0.06, 0.3, 8), mat: MM([0, 0.13, 0]), color: 0x2e2016 }];
-  const tiers = [[0.47, 0.36, 0.33], [0.4, 0.34, 0.5], [0.32, 0.31, 0.66], [0.24, 0.28, 0.81], [0.15, 0.25, 0.95]];
-  const greens = [0x0d1f17, 0x10251b, 0x12291f, 0x152e23, 0x173326];
-  tiers.forEach(([R, H, y], k) => {
-    parts.push(pineTier(R, H, y, k * 1.7, greens[k]));
-    parts.push(pineTier(R * 0.78, H * 0.55, y + H * 0.2, k * 1.7 + 0.6, 0x8494aa)); // 积雪
-  });
-  parts.push({ geo: new THREE.ConeGeometry(0.05, 0.14, 10), mat: MM([0, 1.12, 0]), color: 0x93a2b6 });
+function pineGeoOf(tiers, trunkH) {
+  const parts = [{ geo: new THREE.CylinderGeometry(0.03, 0.06, trunkH, 8), mat: MM([0, trunkH / 2 - 0.02, 0]), color: 0x2e2016 }];
+  const greens = [0x0c1d15, 0x0f2319, 0x11271d, 0x132b20, 0x152f23, 0x173326, 0x183528, 0x1a382a];
+  tiers.forEach(([R, H, y], k) => parts.push(pineTier(R, H, y, k * 1.7 + R * 9, greens[k % greens.length], 0.55 + k * 0.05)));
+  const top = tiers[tiers.length - 1];
+  parts.push({ geo: new THREE.ConeGeometry(0.045, 0.16, 10), mat: MM([0, top[2] + top[1] / 2 + 0.05, 0]), color: 0x9aa9bd });
   return mergeParts(parts);
-})();
-const PINES = 190, pines = new THREE.InstancedMesh(pineGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, envMapIntensity: 0.12, side: THREE.DoubleSide }), PINES);
+}
+// 两种树：胖一点的冷杉、细高的云杉
+const firGeo = pineGeoOf([[0.5, 0.34, 0.31], [0.43, 0.32, 0.45], [0.36, 0.3, 0.58], [0.29, 0.27, 0.71], [0.21, 0.24, 0.83], [0.13, 0.2, 0.95]], 0.3);
+const spruceGeo = pineGeoOf([[0.36, 0.24, 0.3], [0.32, 0.23, 0.4], [0.28, 0.22, 0.5], [0.24, 0.21, 0.6], [0.2, 0.2, 0.7], [0.16, 0.18, 0.8], [0.12, 0.16, 0.89], [0.07, 0.14, 0.98]], 0.28);
+const pineMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, envMapIntensity: 0.12, side: THREE.DoubleSide });
+const PINES = 190, NFIR = 120;
+const firs = new THREE.InstancedMesh(firGeo, pineMat, NFIR), spruces = new THREE.InstancedMesh(spruceGeo, pineMat, PINES - NFIR);
 const pineSpots = [];
 for (let i = 0; i < PINES; i++) {
-  let x, z, tries = 0;
-  do { const a = rand(0, Math.PI * 2), r = 32 + Math.pow(Math.random(), 0.7) * 40; x = Math.sin(a) * r; z = Math.cos(a) * r; tries++; }
-  while (tries < 25 && pineSpots.some(p => Math.hypot(p.x - x, p.z - z) < 2.4));
-  const s = rand(3.0, 7.2);
-  pineSpots.push({ x, z, s, y: groundH(x, z) - 0.15 });
-  pines.setMatrixAt(i, MM([x, groundH(x, z) - 0.15, z], [0, rand(0, 6), rand(-0.04, 0.04)], [s, s * rand(0.95, 1.3), s]));
-  pines.setColorAt(i, new THREE.Color().setHSL(0, 0, rand(0.8, 1.15)));
+  const fir = i < NFIR, s = rand(3.0, 7.2), pr = (fir ? 0.6 : 0.44) * s; // pr：这棵树枝叶的半径
+  let x, z, tries = 0, ok;
+  do {
+    const a = rand(0, Math.PI * 2), r = 32 + Math.pow(Math.random(), 0.7) * 40; x = Math.sin(a) * r; z = Math.cos(a) * r; tries++;
+    ok = !pineSpots.some(p => Math.hypot(p.x - x, p.z - z) < (p.pr + pr) * 0.72)
+      && !CABINS.some(c => Math.hypot(c.x - x, c.z - z) < c.R + pr
+        || Math.hypot(c.x * (1 - 4.5 / c.r) - x, c.z * (1 - 4.5 / c.r) - z) < 3 + pr * 0.6); // 屋前留出空地，别挡住房子
+  } while (!ok && tries < 60);
+  if (!ok) { x = 0; z = -200; } // 实在放不下就放到看不见的地方
+  const y = groundH(x, z) - 0.15;
+  pineSpots.push({ x, z, s, y, pr, fir });
+  const im = fir ? firs : spruces, j = fir ? i : i - NFIR;
+  im.setMatrixAt(j, MM([x, y, z], [0, rand(0, 6), rand(-0.03, 0.03)], [s, s * rand(0.95, 1.3), s]));
+  im.setColorAt(j, new THREE.Color().setHSL(0, 0, rand(0.8, 1.15)));
 }
-scene.add(pines);
+scene.add(firs, spruces);
 // 有几棵松树挂着彩灯
 {
-  const lit = pineSpots.filter((p, i) => i % 5 === 0 && Math.hypot(p.x, p.z) < 50).slice(0, 26), per = 30;
+  const lit = pineSpots.filter((p, i) => p.fir && i % 4 === 0 && Math.hypot(p.x, p.z) < 50).slice(0, 26), per = 30;
   const cols = [0xff5a5a, 0xffd56b, 0x7be3ff, 0x9dff9a, 0xffb0e0];
   scene.add(makeGlowPoints(lit.length * per, (i, c) => {
     const p = lit[Math.floor(i / per)], k = (i % per) / per, a = k * Math.PI * 2 * 3.4 + p.x, hh = 0.3 + k * 0.66;
@@ -403,17 +427,32 @@ const smokePuffs = [];
   const lump = new THREE.SphereGeometry(1, 12, 8);
   const icicle = new THREE.ConeGeometry(0.035, 1, 5);
   const WALLS = [0x4a2e1c, 0x3d2a1d, 0x56331f, 0x3a2418], ROOFS = [0x6b1e1e, 0x2c3b2a, 0x3a2a22, 0x5a2a1a];
-  for (let i = 0; i < 7; i++) {
-    const a = Math.PI + (i - 3) * 0.24 + rand(-0.05, 0.05), r = rand(36, 44), x = Math.sin(a) * r, z = Math.cos(a) * r, y = groundH(x, z) - 0.1;
-    const s = rand(1.0, 1.4), W = 3 * s, H = 2.0 * s, D = 2.5 * s, R = H * 0.62, face = a + Math.PI;
+  const logG = new THREE.CylinderGeometry(1, 1, 1, 10), stoneG = new THREE.DodecahedronGeometry(1, 0);
+  CABINS.forEach((cb, i) => {
+    const { a, x, z, s } = cb, y = groundH(x, z) - 0.1;
+    const W = 3 * s, H = 2.0 * s, D = 2.5 * s, R = H * 0.62, face = a + Math.PI;
     const base = MM([x, y, z], [0, face, 0]);
     const add = (geo, m, color, list = parts) => list.push({ geo, mat: base.clone().multiply(m), color });
-    const wall = WALLS[i % 4], roof = ROOFS[i % 4];
-    add(box, MM([0, 0.15 * s, 0], [0, 0, 0], [W + 0.16, 0.3 * s, D + 0.16]), 0x5d6570); // 石头地基
-    add(box, MM([0, H / 2 + 0.15 * s, 0], [0, 0, 0], [W, H, D]), wall);
-    for (let k = 0; k < 6; k++) add(box, MM([0, 0.3 * s + H * (0.08 + k * 0.17), D / 2 + 0.012], [0, 0, 0], [W * 1.01, 0.035 * s, 0.02]), 0x24170e); // 横木纹
-    [-1, 1].forEach(sx => add(box, MM([sx * W / 2, H / 2 + 0.15 * s, D / 2], [0, 0, 0], [0.16 * s, H, 0.16 * s]), 0x2a1a10)); // 墙角立柱
-    const top = H + 0.15 * s;
+    const wall = WALLS[i % 4], roof = ROOFS[i % 4], wl = C(wall);
+    // 石头地基：一圈大小不一的石块
+    add(box, MM([0, 0.15 * s, 0], [0, 0, 0], [W + 0.1, 0.3 * s, D + 0.1]), 0x4d545e);
+    for (let k = 0; k < 26; k++) {
+      const u = k / 26, per = 2 * (W + D), d0 = u * per, sz = rand(0.1, 0.16) * s;
+      const [sx0, sz0] = d0 < W ? [-W / 2 + d0, D / 2 + 0.05] : d0 < W + D ? [W / 2 + 0.05, D / 2 - (d0 - W)] : d0 < 2 * W + D ? [W / 2 - (d0 - W - D), -D / 2 - 0.05] : [-W / 2 - 0.05, -D / 2 + (d0 - 2 * W - D)];
+      add(stoneG, MM([sx0, rand(0.08, 0.22) * s, sz0], [rand(0, 3), rand(0, 3), 0], [sz * 1.3, sz, sz]), [0x5d6570, 0x6b7380, 0x535a64][k % 3]);
+    }
+    // 原木墙：一根根横着叠，四角交叉露出木头截面
+    add(box, MM([0, H / 2 + 0.15 * s, 0], [0, 0, 0], [W - 0.05, H, D - 0.05]), wall);
+    const NL = 8, lr = H / NL / 2 * 1.08;
+    for (let k = 0; k < NL; k++) {
+      const ly = 0.3 * s + lr + k * H / NL * 0.985, shade = '#' + wl.clone().multiplyScalar(0.85 + 0.3 * ((k * 7) % 3) / 2).convertLinearToSRGB().getHexString();
+      [-1, 1].forEach(e => {
+        add(logG, MM([0, ly, e * D / 2], [0, 0, Math.PI / 2], [lr, W + 0.34 * s, lr]), shade);
+        add(logG, MM([e * W / 2, ly + lr * 0.5, 0], [Math.PI / 2, 0, 0], [lr * 0.97, D + 0.34 * s, lr * 0.97]), shade);
+        [-1, 1].forEach(f => add(logG, MM([f * (W / 2 + 0.17 * s), ly, e * D / 2], [0, 0, Math.PI / 2], [lr * 0.93, 0.02, lr * 0.93]), 0xb08a5c)); // 截面
+      });
+    }
+    const top = H + 0.15 * s, FZ = D / 2 + lr; // FZ：正面原木的外表面
     add(gable(W, R, D), MM([0, top, 0]), wall); // 山墙，补上屋顶下面的三角
     const ang = Math.atan2(R, W / 2), L = Math.hypot(W / 2, R) + 0.45;
     [-1, 1].forEach(sx => {
@@ -436,26 +475,34 @@ const smokePuffs = [];
     add(lump, MM([chX, chY + 1.0 * s, -D * 0.15], [0, 0, 0], [0.28 * s, 0.09 * s, 0.28 * s]), 0xe6eef8);
     smokePuffs.push({ p: new THREE.Vector3(chX, chY + 1.05 * s, -D * 0.15).applyMatrix4(base), list: [] });
     // 门、门框、花环、门廊灯
-    add(box, MM([0, 0.3 * s + H * 0.31, D / 2 + 0.03], [0, 0, 0], [0.62 * s, H * 0.62, 0.05]), 0x6e2a1c);
-    add(box, MM([0, 0.3 * s + H * 0.63, D / 2 + 0.05], [0, 0, 0], [0.74 * s, 0.07 * s, 0.06]), 0x24170e);
-    add(new THREE.TorusGeometry(0.14 * s, 0.05 * s, 6, 16), MM([0, 0.3 * s + H * 0.45, D / 2 + 0.09]), 0x1f5a32);
-    add(new THREE.SphereGeometry(0.045 * s, 8, 6), MM([0, 0.3 * s + H * 0.38, D / 2 + 0.12]), 0xc8312f);
-    add(box, MM([0.5 * s, 0.3 * s + H * 0.6, D / 2 + 0.06], [0, 0, 0], [0.12 * s, 0.16 * s, 0.1 * s]), 0xffd27a, wins);
-    glows.push([new THREE.Vector3(0.5 * s, 0.3 * s + H * 0.6, D / 2 + 0.25).applyMatrix4(base), 1.6]);
+    add(box, MM([0, 0.3 * s + H * 0.31, FZ + 0.03], [0, 0, 0], [0.62 * s, H * 0.62, 0.05]), 0x6e2a1c);
+    add(box, MM([0, 0.3 * s + H * 0.63, FZ + 0.05], [0, 0, 0], [0.74 * s, 0.07 * s, 0.06]), 0x24170e);
+    add(new THREE.TorusGeometry(0.14 * s, 0.05 * s, 6, 16), MM([0, 0.3 * s + H * 0.45, FZ + 0.09]), 0x1f5a32);
+    add(new THREE.SphereGeometry(0.045 * s, 8, 6), MM([0, 0.3 * s + H * 0.38, FZ + 0.12]), 0xc8312f);
+    add(box, MM([0.5 * s, 0.3 * s + H * 0.6, FZ + 0.06], [0, 0, 0], [0.12 * s, 0.16 * s, 0.1 * s]), 0xffd27a, wins);
+    glows.push([new THREE.Vector3(0.5 * s, 0.3 * s + H * 0.6, FZ + 0.25).applyMatrix4(base), 1.6]);
     // 两扇窗：暖光 + 十字窗格 + 窗台积雪 + 小百叶
     [-1, 1].forEach(sx => {
       const wx = sx * W * 0.31, wy = 0.3 * s + H * 0.5, ww = 0.6 * s, wh = 0.55 * s;
-      add(box, MM([wx, wy, D / 2 + 0.03], [0, 0, 0], [ww, wh, 0.04]), 0xffc46b, wins);
-      add(box, MM([wx, wy, D / 2 + 0.06], [0, 0, 0], [0.04 * s, wh, 0.03]), 0x1c110a);
-      add(box, MM([wx, wy, D / 2 + 0.06], [0, 0, 0], [ww, 0.04 * s, 0.03]), 0x1c110a);
-      add(box, MM([wx, wy, D / 2 + 0.05], [0, 0, 0], [ww + 0.1, wh + 0.1, 0.02]), 0x24170e);
-      [-1, 1].forEach(e => add(box, MM([wx + e * (ww / 2 + 0.13 * s), wy, D / 2 + 0.05], [0, 0, 0], [0.18 * s, wh + 0.06, 0.03]), 0x2c4a3a));
-      add(box, MM([wx, wy - wh / 2 - 0.05, D / 2 + 0.1], [0, 0, 0], [ww + 0.16, 0.08 * s, 0.18]), 0xe6eef8);
-      glows.push([new THREE.Vector3(wx, wy, D / 2 + 0.3).applyMatrix4(base), 3]);
+      add(box, MM([wx, wy, FZ + 0.03], [0, 0, 0], [ww, wh, 0.04]), 0xffc46b, wins);
+      add(box, MM([wx, wy, FZ + 0.06], [0, 0, 0], [0.04 * s, wh, 0.03]), 0x1c110a);
+      add(box, MM([wx, wy, FZ + 0.06], [0, 0, 0], [ww, 0.04 * s, 0.03]), 0x1c110a);
+      add(box, MM([wx, wy, FZ + 0.05], [0, 0, 0], [ww + 0.1, wh + 0.1, 0.02]), 0x24170e);
+      [-1, 1].forEach(e => add(box, MM([wx + e * (ww / 2 + 0.13 * s), wy, FZ + 0.05], [0, 0, 0], [0.18 * s, wh + 0.06, 0.03]), 0x2c4a3a));
+      add(box, MM([wx, wy - wh / 2 - 0.05, FZ + 0.1], [0, 0, 0], [ww + 0.16, 0.08 * s, 0.18]), 0xe6eef8);
+      glows.push([new THREE.Vector3(wx, wy, FZ + 0.3).applyMatrix4(base), 3]);
     });
     // 门前和墙根的雪堆
-    for (let k = 0; k < 6; k++) add(lump, MM([rand(-W / 2, W / 2), 0.05, D / 2 + rand(0.2, 0.6)], [0, 0, 0], [rand(0.3, 0.6) * s, rand(0.12, 0.22) * s, rand(0.25, 0.45) * s]), 0xdfe8f3);
-  }
+    for (let k = 0; k < 6; k++) add(lump, MM([(k % 2 ? 1 : -1) * rand(0.75 * s, W / 2 + 0.2), 0.05, FZ + rand(0.2, 0.6)], [0, 0, 0], [rand(0.3, 0.6) * s, rand(0.12, 0.22) * s, rand(0.25, 0.45) * s]), 0xdfe8f3);
+    for (let k = 0; k < 5; k++) add(lump, MM([(k % 2 ? 1 : -1) * (W / 2 + 0.3), 0.05, rand(-D / 2, D / 2)], [0, 0, 0], [rand(0.25, 0.45) * s, rand(0.15, 0.3) * s, rand(0.4, 0.7) * s]), 0xdfe8f3);
+    // 门廊：小雨棚 + 两根柱子 + 台阶，棚顶也有雪
+    const cy = 0.3 * s + H * 0.72, cz = FZ + 0.32 * s;
+    add(box, MM([0, cy, cz], [0.28, 0, 0], [0.92 * s, 0.06 * s, 0.7 * s]), roof);
+    add(box, MM([0, cy + 0.07 * s, cz - 0.02], [0.28, 0, 0], [0.98 * s, 0.07 * s, 0.74 * s]), 0xe6eef8);
+    [-1, 1].forEach(e => add(box, MM([e * 0.4 * s, (0.3 * s + cy - 0.1 * s) / 2, FZ + 0.6 * s], [0, 0, 0], [0.07 * s, cy - 0.1 * s - 0.3 * s, 0.07 * s]), 0x2a1a10));
+    add(box, MM([0, 0.22 * s, FZ + 0.25 * s], [0, 0, 0], [0.86 * s, 0.1 * s, 0.5 * s]), 0x3a2a1e);
+    add(box, MM([0, 0.27 * s, FZ + 0.26 * s], [0, 0, 0], [0.82 * s, 0.02 * s, 0.46 * s]), 0xdfe8f3);
+  });
   scene.add(new THREE.Mesh(mergeParts(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.15 })));
   scene.add(new THREE.Mesh(mergeParts(wins), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(1.6, 1.5, 1.4) })));
   const gt = glowTexture([[0, 'rgba(255,190,110,.55)'], [.4, 'rgba(255,160,80,.15)'], [1, 'rgba(0,0,0,0)']]);
@@ -1115,8 +1162,10 @@ function mergeParts(parts) {
   parts.forEach(({ geo, mat, color = 0xffffff, mix = [1, 1, 1, 0] }) => {
     const g = (geo.index ? geo.toNonIndexed() : geo.clone()); g.applyMatrix4(mat);
     const p = g.attributes.position.array, n = g.attributes.normal.array, c = new THREE.Color(color).convertSRGBToLinear();
+    const vc = g.attributes.color && g.attributes.color.array; // 顶点自带颜色（已是线性），乘上整体颜色
     for (let i = 0; i < p.length; i += 3) {
-      P.push(p[i], p[i + 1], p[i + 2]); N.push(n[i], n[i + 1], n[i + 2]); Cc.push(c.r, c.g, c.b);
+      P.push(p[i], p[i + 1], p[i + 2]); N.push(n[i], n[i + 1], n[i + 2]);
+      if (vc) Cc.push(c.r * vc[i], c.g * vc[i + 1], c.b * vc[i + 2]); else Cc.push(c.r, c.g, c.b);
       const mx = typeof mix === 'function' ? mix(pv.set(p[i], p[i + 1], p[i + 2]), nv.set(n[i], n[i + 1], n[i + 2])) : mix;
       X.push(mx[0], mx[1], mx[2], mx[3]);
     }
