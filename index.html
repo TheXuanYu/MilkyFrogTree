@@ -200,8 +200,8 @@ const controls = new THREE.OrbitControls(camera, canvas);
 controls.target.copy(HOME_TGT);
 controls.enableDamping = true; controls.dampingFactor = 0.07;
 controls.enablePan = false; controls.minDistance = 12; controls.maxDistance = 23;
-// 上下：最高从斜上方 30° 俯看，最低平视，不会钻到地下
-controls.minPolarAngle = Math.PI * 0.33; controls.maxPolarAngle = Math.PI * 0.5;
+// 上下：最高从斜上方约 20° 俯看，最低平视，不会钻到地下
+controls.minPolarAngle = Math.PI * 0.39; controls.maxPolarAngle = Math.PI * 0.5;
 // 左右：只能在正面 ±70° 内转，背后的路灯和空地看不到
 controls.minAzimuthAngle = -1.22; controls.maxAzimuthAngle = 1.22;
 controls.zoomSpeed = 0.6; controls.rotateSpeed = 0.55;
@@ -529,12 +529,31 @@ function updateSmoke(t) {
     if (Math.cos(a) > 0.2) continue; // 镜头那一侧不放，免得挡住树
     const b = MM([x, y0, z]);
     const add = (geo, m, color) => parts.push({ geo, mat: b.clone().multiply(m), color });
-    add(new THREE.CylinderGeometry(0.18, 0.24, 0.3, 12), MM([0, 0.15, 0]), 0x161a20);
-    add(new THREE.CylinderGeometry(0.05, 0.07, 2.6, 10), MM([0, 1.6, 0]), 0x1b2027);
-    add(new THREE.CylinderGeometry(0.2, 0.14, 0.08, 6), MM([0, 2.9, 0]), 0x161a20);
-    add(new THREE.CylinderGeometry(0.03, 0.2, 0.22, 6), MM([0, 3.42, 0]), 0x161a20);
-    add(new THREE.TorusGeometry(0.16, 0.035, 6, 14), MM([0, 2.55, 0.06], [0, 0, 0]), 0x1f4a2c); // 小花环
-    add(new THREE.SphereGeometry(0.04, 8, 6), MM([0, 2.42, 0.1]), 0xc8312f);
+    const IRON = 0x161a20, face = Math.atan2(-x, -z); // 花环朝向广场中心
+    const bf = MM([0, 0, 0], [0, face, 0]), addF = (geo, m, color) => add(geo, bf.clone().multiply(m), color);
+    // 底座：两级台座 + 喇叭形灯脚，台座上落着雪
+    add(new THREE.CylinderGeometry(0.27, 0.31, 0.12, 8), MM([0, 0.06, 0]), IRON);
+    add(new THREE.CylinderGeometry(0.2, 0.24, 0.2, 8), MM([0, 0.22, 0]), IRON);
+    add(new THREE.CylinderGeometry(0.26, 0.27, 0.03, 8), MM([0, 0.135, 0]), 0xdfe8f3);
+    add(new THREE.CylinderGeometry(0.1, 0.18, 0.4, 12), MM([0, 0.52, 0]), 0x1b2027);
+    // 灯杆 + 三道装饰环
+    add(new THREE.CylinderGeometry(0.042, 0.06, 2.2, 12), MM([0, 1.82, 0]), 0x1b2027);
+    [0.78, 1.55, 2.72].forEach(h => add(new THREE.TorusGeometry(0.068, 0.022, 6, 16), MM([0, h, 0], [Math.PI / 2, 0, 0]), IRON));
+    // 红白拐杖糖条纹缠在灯杆上
+    for (let k = 0; k < 34; k++) { const u = k / 34, th = u * Math.PI * 2 * 4; add(new THREE.SphereGeometry(0.026, 6, 4), MM([Math.sin(th) * 0.058, 0.85 + u * 1.6, Math.cos(th) * 0.058]), k % 2 ? 0xf3f0ea : 0xc8312f); }
+    // 灯头下面左右两个卷花
+    [-1, 1].forEach(e => addF(new THREE.TorusGeometry(0.06, 0.016, 6, 14), MM([e * 0.13, 2.8, 0]), IRON));
+    // 灯笼：底碗、六根框条、顶圈、尖帽、雪帽、顶珠
+    add(new THREE.CylinderGeometry(0.17, 0.07, 0.12, 6), MM([0, 2.89, 0]), IRON);
+    for (let k = 0; k < 6; k++) { const th = k / 6 * Math.PI * 2; add(new THREE.BoxGeometry(0.024, 0.4, 0.024), MM([Math.sin(th) * 0.142, 3.12, Math.cos(th) * 0.142], [0, th, 0]), IRON); }
+    add(new THREE.CylinderGeometry(0.19, 0.17, 0.035, 6), MM([0, 3.33, 0]), IRON);
+    add(new THREE.CylinderGeometry(0.03, 0.22, 0.2, 6), MM([0, 3.45, 0]), IRON);
+    add(new THREE.CylinderGeometry(0.03, 0.19, 0.08, 6), MM([0, 3.51, 0]), 0xdfe8f3);
+    add(new THREE.SphereGeometry(0.045, 10, 8), MM([0, 3.6, 0]), 0xb08a3c);
+    // 小花环 + 红蝴蝶结
+    addF(new THREE.TorusGeometry(0.17, 0.045, 8, 18), MM([0, 2.3, 0.07]), 0x1f4a2c);
+    addF(new THREE.SphereGeometry(0.05, 8, 6), MM([0, 2.15, 0.12]), 0xc8312f);
+    [-1, 1].forEach(e => addF(new THREE.SphereGeometry(0.05, 8, 6), MM([e * 0.06, 2.16, 0.11], [0, 0, e * 0.6], [1.3, 0.6, 0.5]), 0xc8312f));
     tops.push(new THREE.Vector3(x, y0 + 3.12, z));
   }
   scene.add(new THREE.Mesh(mergeParts(parts), mat));
@@ -555,6 +574,58 @@ function updateSmoke(t) {
     c.copy(C(cols[i % cols.length]));
     return { x: A.x + (B.x - A.x) * t, y: A.y - 0.25 + (B.y - A.y) * t - 1.1 * 4 * t * (1 - t), z: A.z + (B.z - A.z) * t, s: rand(5, 7) };
   }, { gain: 0.9, twinkle: 1 }));
+}
+// 广场边的雪人 + 木屋前一道矮木栅栏
+{
+  const parts = [], ball = new THREE.SphereGeometry(1, 20, 14);
+  [[-12.5, -8.5, 1.15], [13.5, -10, 0.95], [-6, -24, 1.0]].forEach(([x, z, s], n) => {
+    const b = MM([x, groundH(x, z) - 0.05, z], [0, Math.atan2(-x, -z) + (n - 1) * 0.3, 0], [s, s, s]);
+    const add = (geo, m, color) => parts.push({ geo, mat: b.clone().multiply(m), color });
+    const SN = 0xe9f0f8;
+    add(ball, MM([0, 0.55, 0], [0, 0, 0], [0.62, 0.56, 0.62]), SN);
+    add(ball, MM([0, 1.32, 0], [0, 0, 0], [0.44, 0.42, 0.44]), SN);
+    add(ball, MM([0, 1.94, 0], [0, 0, 0], [0.3, 0.3, 0.3]), SN);
+    add(new THREE.ConeGeometry(0.045, 0.32, 8), MM([0, 1.94, 0.42], [Math.PI / 2, 0, 0]), 0xf07a24); // 胡萝卜鼻子
+    [-1, 1].forEach(e => add(new THREE.SphereGeometry(0.035, 8, 6), MM([e * 0.1, 2.03, 0.27]), 0x111111));
+    for (let k = 0; k < 5; k++) { const th = -0.5 + k * 0.25; add(new THREE.SphereGeometry(0.022, 6, 4), MM([Math.sin(th) * 0.24, 1.84 - Math.cos(th) * 0.03 - 0.06 * (1 - Math.abs(k - 2) / 2), 0.25]), 0x111111); }
+    [1.22, 1.38, 1.54].forEach(h => add(new THREE.SphereGeometry(0.04, 8, 6), MM([0, h, 0.43 - Math.abs(h - 1.38) * 0.35]), 0x111111));
+    add(new THREE.TorusGeometry(0.33, 0.07, 8, 22), MM([0, 1.68, 0], [Math.PI / 2, 0, 0]), n % 2 ? 0x2f6fb0 : 0xc8312f); // 围巾
+    add(new THREE.BoxGeometry(0.12, 0.42, 0.03), MM([0.16, 1.5, 0.3], [0.2, 0, 0.15]), n % 2 ? 0x2f6fb0 : 0xc8312f);
+    add(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 18), MM([0, 2.2, 0]), 0x16181c); // 帽檐
+    add(new THREE.CylinderGeometry(0.19, 0.2, 0.32, 18), MM([0, 2.37, 0]), 0x16181c);
+    add(new THREE.CylinderGeometry(0.205, 0.205, 0.06, 18), MM([0, 2.25, 0]), 0xc8312f);
+    [-1, 1].forEach(e => { // 树枝手臂
+      add(new THREE.CylinderGeometry(0.02, 0.03, 0.75, 6), MM([e * 0.68, 1.48, 0], [0, 0, e * 1.0]), 0x3a2616);
+      add(new THREE.CylinderGeometry(0.012, 0.02, 0.22, 5), MM([e * 0.93, 1.72, 0], [0, 0, -e * 0.2]), 0x3a2616);
+    });
+    for (let k = 0; k < 4; k++) add(ball, MM([rand(-0.7, 0.7), 0.05, rand(-0.7, 0.7)], [0, 0, 0], [rand(0.25, 0.45), 0.12, rand(0.25, 0.45)]), 0xdfe8f3);
+  });
+  // 栅栏：沿着木屋前的弧线，一根根木桩 + 两道横木，顶上有雪，房门前留缺口
+  const post = new THREE.BoxGeometry(0.14, 1, 0.14), rail = new THREE.BoxGeometry(1, 0.07, 0.05);
+  // 每间木屋门前一小段弧形栅栏，正对房门留出进出的口子
+  const pts = [];
+  CABINS.forEach(c => {
+    const FR = c.r - 3.4 * c.s, half = (2.6 * c.s) / FR, gapA = (0.75 * c.s) / FR;
+    for (let k = -5; k <= 5; k++) {
+      const a = c.a + k / 5 * half;
+      pts.push(Math.abs(k / 5 * half) < gapA ? null : new THREE.Vector3(Math.sin(a) * FR, 0, Math.cos(a) * FR));
+    }
+    pts.push(null);
+  });
+  pts.forEach(p => { if (p) p.y = groundH(p.x, p.z); });
+  pts.forEach((p, k) => {
+    if (!p) return;
+    const h = 0.9 + (k % 3) * 0.06;
+    parts.push({ geo: post, mat: MM([p.x, p.y + h / 2 - 0.1, p.z], [0, rand(-0.1, 0.1), rand(-0.05, 0.05)], [1, h, 1]), color: 0x4a3322 });
+    parts.push({ geo: post, mat: MM([p.x, p.y + h - 0.07, p.z], [0, 0, 0], [1.15, 0.08, 1.15]), color: 0xe6eef8 });
+    const q = pts[k + 1]; if (!q) return;
+    const len = p.distanceTo(q), mid = p.clone().add(q).multiplyScalar(0.5), yaw = Math.atan2(-(q.z - p.z), q.x - p.x), pitch = Math.atan2(q.y - p.y, Math.hypot(q.x - p.x, q.z - p.z));
+    [0.35, 0.68].forEach(hh => {
+      parts.push({ geo: rail, mat: MM([mid.x, mid.y + hh, mid.z], [0, yaw, pitch], [len, 1, 1]), color: 0x553a26 });
+      parts.push({ geo: rail, mat: MM([mid.x, mid.y + hh + 0.06, mid.z], [0, yaw, pitch], [len, 0.6, 1.4]), color: 0xe6eef8 });
+    });
+  });
+  scene.add(new THREE.Mesh(mergeParts(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, envMapIntensity: 0.25 })));
 }
 // 月亮
 {
@@ -1467,6 +1538,28 @@ function slotFor(i, n, t) {
   }
 }
 const DYNAMIC = { orbit: 1, nebula: 1 };
+// 礼物"托住"奶蛙：某个位置下面有礼物时，返回礼物顶面高度（奶蛙不能比它低，避免穿模）
+function giftSupport(x, z, r) {
+  let top = -Infinity;
+  for (const g of gifts) {
+    if (g.state === 'gone' || g.state === 'carry') continue;
+    const sp = g.spec, dx = x - sp.pos.x, dz = z - sp.pos.z, c = Math.cos(sp.yaw || 0), s = Math.sin(sp.yaw || 0);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) < sp.w / 2 + r && Math.abs(lz) < sp.d / 2 + r) top = Math.max(top, giftTop(g) + 0.12);
+  }
+  return top;
+}
+const slotRaw = slotFor;
+slotFor = function (i, n, t) {
+  const s = slotRaw(i, n, t);
+  if (mode === 'tree' || !s) return s;
+  const sup = giftSupport(s.p.x, s.p.z, 0.32 * (s.s || 1));
+  if (sup > -Infinity) {
+    if (s.stack) s.p.y += sup; // 叠叠高/散落：整列坐到礼物上面
+    else s.p.y = Math.max(s.p.y, sup);
+  }
+  return s;
+};
 
 /* =========================================================
    7. 麻薯状态 & 动画
@@ -1704,6 +1797,11 @@ function updateMochis(dt, t) {
       } else if (f.grow) { m.scale = 0.0001; }
     } else if (DYNAMIC[mode]) {
       const s = slotFor(m.i, n, t); m.pos.copy(s.p); m.yaw = s.yaw;
+    }
+    // 换形状飞的路上也不钻进礼物堆
+    if (mode !== 'tree' && !m.leaving && !m.path && m.pos.y < 2.2) {
+      const sup = giftSupport(m.pos.x, m.pos.z, 0.3 * (m.scale || 1));
+      if (sup > m.pos.y) m.pos.y = sup;
     }
     // 延迟戳（多米诺）
     if (m.pokeAt > 0 && t >= m.pokeAt) { m.pokeAt = -1; m.sqV -= 4 * m.pokeStr; m.hopV = Math.max(m.hopV, 2.6 * m.pokeStr); m.swayV += rand(-2, 2) * m.pokeStr; }
