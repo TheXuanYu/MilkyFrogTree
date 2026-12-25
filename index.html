@@ -2159,7 +2159,7 @@ for (let i = 0; i < startCount; i++) addMochi({ defer: true });
 if (mode === 'tree') assignTreeSlots(null);
 {
   const t1 = GROW.t0 + GROW.dur + 0.2;
-  mochis.forEach((m, i) => startPath(m, 'courier', t1 + i * 0.06, createGift(), 0.6));
+  mochis.forEach((m, i) => startPath(m, 'courier', t1 + i * 0.04, createGift()));
 }
 const savedWishes = state.wishes.slice(), savedPhotos = state.photos.slice();
 state.wishes = []; state.photos = [];
