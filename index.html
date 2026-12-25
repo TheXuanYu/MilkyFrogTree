@@ -1817,7 +1817,9 @@ const sfx = (() => {
     timer = setTimeout(() => play(onBeat), (t + 0.8) * 1000);
   }
   function stop() { clearTimeout(timer); timer = null; if (songBus) { songBus.gain.setTargetAtTime(0, ac.currentTime, 0.15); } }
-  return { bell, boing, pop, play, stop, get playing() { return !!timer; }, set muted(v) { muted = v; if (master) master.gain.value = v ? 0 : 0.9; }, get muted() { return muted; }, init };
+  // 只留八音盒音乐；点按钮、戳奶蛙、飞行、拿礼物等音效全部静音
+  const quiet = () => {};
+  return { bell: quiet, boing: quiet, pop: quiet, play, stop, get playing() { return !!timer; }, set muted(v) { muted = v; if (master) master.gain.value = v ? 0 : 0.9; }, get muted() { return muted; }, init };
 })();
 
 /* =========================================================
