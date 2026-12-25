@@ -192,6 +192,7 @@ const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
 const HOME_POS = new THREE.Vector3(0, 4.3, 19.5), HOME_TGT = new THREE.Vector3(0, 3.55, 0);
 camera.position.set(0, 8, 26);
 if (location.hash.includes('starcam')) { HOME_POS.set(0, 8.6, 4.2); HOME_TGT.set(0, 8.2, 0); }
+if (location.hash.includes('deercam')) { HOME_POS.set(4.6, 2.3, 9.2); HOME_TGT.set(6.2, 1.9, 4.6); }
 if (location.hash.includes('close')) { HOME_POS.set(0.2, 1.0, 5.3); HOME_TGT.set(0, 0.75, 2.8); }
 
 const controls = new THREE.OrbitControls(camera, canvas);
@@ -596,27 +597,43 @@ const skyEggs = (() => {
         const w = new THREE.Group(); w.add(d);
         d.scale.setScalar(k); d.rotation.y = yaw; d.position.y = -box.min.y * k;
         w.position.set(x, 0.1, z); sleigh.add(w); w.updateMatrixWorld(true);
-        // 四条腿的大腿骨：绕身体侧面的轴前后摆
-        const side = new THREE.Vector3(0, 0, 1), legs = [];
-        ['LegFL1_', 'LegFR1_', 'LegBL1_', 'LegBR1_', 'LegFL2_', 'LegFR2_', 'LegBL2_', 'LegBR2_'].forEach((n, j) => {
-          const b = bone(d, n); if (!b) return;
-          const qw = b.getWorldQuaternion(new THREE.Quaternion()), sq = sleigh.getWorldQuaternion(new THREE.Quaternion());
-          const ax = side.clone().applyQuaternion(sq).applyQuaternion(qw.invert()).normalize();
-          legs.push({ b, base: b.quaternion.clone(), ax, ph: [0, Math.PI, Math.PI * 0.85, -0.15][j % 4], amp: j < 4 ? 0.55 : -0.45 });
+        // 每根骨头都绕身体侧面的轴转（=前后方向的弯曲）
+        const side = new THREE.Vector3(0, 0, 1), sq = sleigh.getWorldQuaternion(new THREE.Quaternion());
+        const rig = n => { const b = bone(d, n); if (!b) return null; const qw = b.getWorldQuaternion(new THREE.Quaternion());
+          return { b, base: b.quaternion.clone(), ax: side.clone().applyQuaternion(sq).applyQuaternion(qw.invert()).normalize() }; };
+        // 飞奔步态：前腿一对、后腿一对，左右错开一点；膝盖在往前收腿时折起来
+        const legs = [];
+        [['FL', 0, 1], ['FR', 0.35, 1], ['BL', Math.PI + 0.2, -1], ['BR', Math.PI + 0.55, -1]].forEach(([k, off, fr]) => {
+          legs.push({ off, fr, seg: [rig('Leg' + k + '1_'), rig('Leg' + k + '2_'), rig('Leg' + k + '3_'), rig('Leg' + k + 'Ankle_')] });
         });
-        const neck = bone(d, 'Neck2_'), headB = bone(d, 'Head_');
-        deers.push({ w, legs, ph: i * 0.9 + (i % 2) * 0.4, y0: 0.1, head: headB, neck, neckBase: neck && neck.quaternion.clone() });
+        const body = { sp1: rig('Spine1_'), sp2: rig('Spine2_'), n1: rig('Neck1_'), hd: rig('Head_'), t1: rig('Tail1_'), t2: rig('Tail2_'), jaw: rig('Jaw_') };
+        deers.push({ w, legs, body, ph: i * 0.9 + (i % 2) * 0.4, y0: 0.1, head: bone(d, 'Head_') });
       });
       sleigh.add(reins);
     }, e => console.warn('deer', e));
   }
   const tq = new THREE.Quaternion(), hw = new THREE.Vector3();
+  const rot = (S, a) => { if (S) S.b.quaternion.copy(S.base).multiply(tq.setFromAxisAngle(S.ax, a)); };
+  const GP = location.hash.match(/gp=(-?[\d.]+)/) ? +location.hash.match(/gp=(-?[\d.]+)/)[1] : null;
+  const SG = (location.hash.match(/sg=([-\d,]+)/) ? location.hash.match(/sg=([-\d,]+)/)[1].split(',').map(Number) : [1, -1, 1, -1, 1, 1, -1, 1, 1, 1]);
   sleigh.userData.anim = t => {
     deers.forEach((d, i) => {
-      const p = t * 7 + d.ph;
-      d.w.position.y = d.y0 + Math.abs(Math.sin(p)) * 0.22;
-      d.w.rotation.z = Math.sin(p) * 0.06;
-      d.legs.forEach(L => { L.b.quaternion.copy(L.base).multiply(tq.setFromAxisAngle(L.ax, Math.sin(p + L.ph) * L.amp)); });
+      const p = (GP !== null ? GP : t * 6.2) + d.ph;
+      // 身体：一步一起伏，前后微微点头
+      d.w.position.y = d.y0 + 0.12 + Math.sin(p - 0.6) * 0.12;
+      d.w.rotation.z = Math.sin(p + 0.9) * 0.05;
+      const B = d.body;
+      rot(B.sp1, Math.sin(p) * 0.07 * SG[8]); rot(B.sp2, Math.sin(p) * 0.05 * SG[8]);
+      rot(B.n1, Math.sin(p + 1.4) * 0.12 * SG[9]); rot(B.hd, Math.sin(p + 2.2) * 0.1 * SG[9]);
+      rot(B.t1, 0.2 + Math.sin(p * 2) * 0.15); rot(B.t2, Math.sin(p * 2 - 0.8) * 0.2);
+      rot(B.jaw, 0.05 + Math.max(0, Math.sin(p * 0.5)) * 0.06);
+      d.legs.forEach(L => {
+        const q = p + L.off, s = L.fr > 0 ? 0 : 4, fold = Math.pow(Math.max(0, Math.cos(q)), 1.4), push = Math.max(0, -Math.cos(q));
+        rot(L.seg[0], Math.sin(q) * (L.fr > 0 ? 0.5 : 0.5) * SG[s]);
+        rot(L.seg[1], (fold * (L.fr > 0 ? 1.1 : 0.7) - push * 0.1) * SG[s + 1]);
+        rot(L.seg[2], fold * (L.fr > 0 ? 0.3 : 1.0) * SG[s + 2]);
+        rot(L.seg[3], (fold * 0.6 + push * 0.25) * SG[s + 3]);
+      });
       // 缰绳：手 -> 鹿头
       const o = i * 6;
       reinPos[o] = HANDS.x; reinPos[o + 1] = HANDS.y; reinPos[o + 2] = HANDS.z + (i % 2 ? -0.15 : 0.15);
@@ -1455,7 +1472,7 @@ function relayout() {
 }
 
 // ---- 入场路线：从屏幕边飞进来绕树一圈 / 送礼物再绕树 / 从天上掉下来 ----
-function startPath(m, style, delay, gift) {
+function startPath(m, style, delay, gift, f = 1) {
   const slot = slotFor(m.i, mochis.length, clockT);
   const side = Math.random() < 0.5 ? 1 : -1, th0 = side * (Math.PI / 2 - 0.1) + rand(-0.3, 0.3);
   const start = new THREE.Vector3(Math.sin(th0) * 17, rand(3.5, 7.5), Math.cos(th0) * 17);
@@ -1464,8 +1481,8 @@ function startPath(m, style, delay, gift) {
     const sp = gift.spec.pos, above = new THREE.Vector3(sp.x, Math.max(2.4, gift.spec.rest + 1.8), sp.z);
     const mid = start.clone().lerp(above, 0.5); mid.y += 1.8;
     const outv = new THREE.Vector3(mid.x, 0, mid.z); if (outv.lengthSq() > 1e-4) mid.add(outv.normalize().multiplyScalar(3));
-    segs.push({ type: 'bez', from: start, mid, to: above, dur: 1.8, onEnd: () => releaseGift(gift) });
-    segs.push({ type: 'orbit', dur: 3.2, k: 1, bulge: 2.8, loops: 0.7 });
+    segs.push({ type: 'bez', from: start, mid, to: above, dur: 1.8 * f, onEnd: () => releaseGift(gift) });
+    segs.push({ type: 'orbit', dur: 3.2 * f, k: 1, bulge: 2.8, loops: 0.7 });
     gift.carrier = m; m.gift = gift;
   } else if (style === 'drop') {
     segs.push({ type: 'drop', dur: 1.0 });
@@ -2142,7 +2159,7 @@ for (let i = 0; i < startCount; i++) addMochi({ defer: true });
 if (mode === 'tree') assignTreeSlots(null);
 {
   const t1 = GROW.t0 + GROW.dur + 0.2;
-  mochis.forEach((m, i) => startPath(m, 'courier', t1 + i * 0.11, createGift()));
+  mochis.forEach((m, i) => startPath(m, 'courier', t1 + i * 0.06, createGift(), 0.6));
 }
 const savedWishes = state.wishes.slice(), savedPhotos = state.photos.slice();
 state.wishes = []; state.photos = [];
