@@ -2113,7 +2113,15 @@ const WISHES = `愿你新的一年，每天醒来都有好心情
 愿你遇见的风景，都值得
 愿你的明天，比今天更闪亮
 圣诞快乐，愿你一直被幸福包围`.split('\n');
-function randomWish() { const pool = WISHES.concat(state.wishes || []); return pool[Math.floor(Math.random() * pool.length)]; }
+// 大家一起的心愿库：写下的心愿发到 ntfy 话题，GitHub 定时把它们收进 wishes.json
+const WISH_TOPIC = 'milkyfrogtree-wishes-8k3q', sharedWishes = [];
+const addShared = t => { t = String(t || '').trim().slice(0, 140); if (t && !sharedWishes.includes(t)) sharedWishes.push(t); };
+fetch('wishes.json?t=' + Date.now()).then(r => r.ok ? r.json() : []).then(a => (a || []).forEach(w => addShared(w.text || w))).catch(() => {});
+fetch(`https://ntfy.sh/${WISH_TOPIC}/json?poll=1&since=12h`).then(r => r.text()).then(s => s.split('\n').forEach(l => {
+  try { const m = JSON.parse(l); if (m.event === 'message') addShared(m.message); } catch (_) {}
+})).catch(() => {});
+function sendWish(t) { return fetch(`https://ntfy.sh/${WISH_TOPIC}`, { method: 'POST', body: t }).then(r => r.ok).catch(() => false); }
+function randomWish() { const pool = WISHES.concat(state.wishes || [], sharedWishes); return pool[Math.floor(Math.random() * pool.length)]; }
 
 /* =========================================================
    9. 声音（八音盒 + 音效，带混响）
@@ -2305,7 +2313,8 @@ $('bWish').onclick = () => { $('wishTxt').value = ''; $('mWrite').classList.add(
 $('wCancel').onclick = () => $('mWrite').classList.remove('show');
 $('wOk').onclick = () => {
   const t = $('wishTxt').value.trim(); if (!t) { $('wishTxt').focus(); return; }
-  state.wishes.push(t); save(); updateCount(); $('mWrite').classList.remove('show'); toast('心愿放进礼物盒啦，拆礼物时说不定就会抽到它');
+  state.wishes.push(t); save(); updateCount(); $('mWrite').classList.remove('show'); addShared(t);
+  sendWish(t).then(ok => toast(ok ? '心愿寄出去啦，大家拆礼物时都可能抽到它' : '心愿放进你的礼物盒啦（网络不好，暂时没寄出去）'));
 };
 function openRead(text) { $('readTxt').textContent = text; $('mRead').classList.add('show'); }
 $('rOk').onclick = () => $('mRead').classList.remove('show');
